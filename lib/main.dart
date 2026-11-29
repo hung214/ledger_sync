@@ -53,7 +53,9 @@ Future<void> main() async {
   }
 
   // 桌面每日自動本地備份（>24h；保留 7 份——安全網，不需雲端憑證）。
-  unawaited(runLocalBackupIfNeeded(db, '${root.path}${Platform.pathSeparator}backups'));
+  unawaited(
+    runLocalBackupIfNeeded(db, '${root.path}${Platform.pathSeparator}backups'),
+  );
 
   // 雲端 adapter（憑證未就緒 → 降級；不影響本地功能）。
   final cloud =
@@ -62,35 +64,40 @@ Future<void> main() async {
   // 一次性資料修復（PM 2026-11-19：信用卡 pending＋孤兒交易；冪等）。
   final repair = DataRepairService(db, deviceId: deviceId).run();
   // ignore: avoid_print
-  print('資料修復：信用卡 pending ${repair.creditPendingFixed} 筆、孤兒交易 ${repair.orphansFixed} 筆');
+  print(
+    '資料修復：信用卡 pending ${repair.creditPendingFixed} 筆、孤兒交易 ${repair.orphansFixed} 筆',
+  );
 
   runApp(
     ProviderScope(
       overrides: [
         dbProvider.overrideWithValue(db),
-        blobStoreProvider.overrideWithValue(newBlobStore(dirPath: blobsDir.path)),
+        blobStoreProvider.overrideWithValue(
+          newBlobStore(dirPath: blobsDir.path),
+        ),
         cloudAdapterProvider.overrideWithValue(cloud),
         oauthProvider.overrideWithValue(googleOAuthSignIn(cloud)),
-        syncCoordinatorProvider.overrideWithValue(SyncCoordinator(db, cloud,
-            deviceId: deviceId, blobs: newBlobStore(dirPath: blobsDir.path))),
+        syncCoordinatorProvider.overrideWithValue(
+          SyncCoordinator(
+            db,
+            cloud,
+            deviceId: deviceId,
+            blobs: newBlobStore(dirPath: blobsDir.path),
+          ),
+        ),
         // PC／桌面掃描（PM 2026-10-29）：檔案對話框選圖 → 確認頁。
-        // **模式分流**（PM 2026-11-22）：電子發票＝**只走 QR**（不用文字
-        // 辨識）；紙本發票＝**OCR 抓印刷發票號碼**（無條碼——Apple Vision，
-        // iOS/macOS；其他平台回退 QR→空白卡）。
+        // **電子發票＝只走 QR**（camara_QR 方案；紙本發票功能已移除
+        // ——PM 2026-11-29）。
         importPipelineProvider.overrideWith((ref) {
           final scanner = const ImageQrScanner();
-          return () async {
-            final mode = ref.read(scanModeProvider);
-            return mode == ScanMode.paper
-                ? scanner.pickAndScanPaper()
-                : scanner.pickAndScan();
-          };
+          return () => scanner.pickAndScan();
         }),
         // App 鎖接線（PM 2026-11-19 修復：清空資料/設定 PIN 讀此 provider
         // 時拋 UnimplementedError → 靜默無反應）。生物辨識 M2 才接 local_auth
         // ——先恆 false（鎖屏直接走 PIN）。
-        appLockControllerProvider
-            .overrideWithValue(AppLockController(db, biometricEnabled: false)),
+        appLockControllerProvider.overrideWithValue(
+          AppLockController(db, biometricEnabled: false),
+        ),
         biometricAuthProvider.overrideWithValue(() async => false),
         fileSaverProvider.overrideWithValue(const FileSaver()),
       ],

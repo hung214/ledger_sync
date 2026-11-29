@@ -1,0 +1,590 @@
+import 'package:flutter/foundation.dart' show kIsWeb;
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:mobile_scanner/mobile_scanner.dart';
+
+import '../../../application/scan/invoice_draft_mapper.dart';
+import '../../../application/scan/scan_state.dart';
+import '../../../domain/entities/transaction_draft.dart';
+import '../../../platform/scan/scan_haptics.dart';
+import 'review_page.dart';
+import 'scan_overlay.dart';
+
+/// 電子發票掃描頁（**全平台統一**——web PWA／Android／iOS／macOS 同一套，
+/// PM 2026-11-29 camara_QR 方案：mobile_scanner＋左右雙碼 latch＋即時合併）。
+///
+/// 同時讀取發票左右兩個 QR Code 後合併解析（`InvoiceDraftMapper`→
+/// `InvoiceParser`）→ 確認清單（ReviewPage）逐張入帳。
+///
+/// iOS PWA 黑畫面避坑（PM 獨立專案實測有效）：
+/// - 相機必須在使用者點擊（手勢）中啟動（autoStart: false＋「啟動相機」鈕）；
+/// - 進入背景（visibilitychange → AppLifecycleState.hidden/paused）時
+///   徹底停止串流釋放軌道，回到前景後重新啟動並重新綁定預覽。
+class InvoiceCameraScanPage extends ConsumerStatefulWidget {
+  const InvoiceCameraScanPage({super.key});
+
+  @override
+  ConsumerState<InvoiceCameraScanPage> createState() =>
+      _InvoiceCameraScanPageState();
+}
+
+class _InvoiceCameraScanPageState extends ConsumerState<InvoiceCameraScanPage>
+    with WidgetsBindingObserver, SingleTickerProviderStateMixin {
+  late final MobileScannerController _controller;
+  late final AnimationController _lineController;
+
+  String? _leftCode;
+  String? _rightCode;
+
+  /// 本回合已入單條碼（**session 級去重**——確認清單返回後同發票在畫面中
+  /// 不重複入單；「重置」鈕可清除）。
+  final Set<String> _seenCodes = {};
+
+  /// 已透過使用者手勢啟動相機。
+  bool _cameraStarted = false;
+  bool _starting = false;
+  bool _handling = false;
+  String? _startError;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    // 掃描線動畫：**相機啟動中才跑**（未啟動重複＝測試 pumpAndSettle
+    // 永不收斂＋無謂耗電；start/stop 時切換）。
+    _lineController = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 1800),
+    );
+    _controller = MobileScannerController(
+      autoStart: false,
+      facing: CameraFacing.back,
+      detectionSpeed: DetectionSpeed.normal,
+      formats: const [BarcodeFormat.qrCode],
+      cameraResolution: const Size(1920, 1080),
+    );
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    _lineController.dispose();
+    _controller.dispose();
+    super.dispose();
+  }
+
+  // ── 相機生命週期管理（iOS PWA 黑畫面關鍵）────────────────────────────
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (!_cameraStarted) return;
+    switch (state) {
+      case AppLifecycleState.resumed:
+        _restartCamera();
+      case AppLifecycleState.inactive:
+      case AppLifecycleState.hidden:
+      case AppLifecycleState.paused:
+      case AppLifecycleState.detached:
+        _stopCamera();
+    }
+  }
+
+  Future<void> _startCamera() async {
+    if (_starting || _cameraStarted) return;
+    setState(() {
+      _starting = true;
+      _startError = null;
+    });
+    try {
+      await _controller.start();
+      _cameraStarted = true;
+      _lineController.repeat(reverse: true);
+    } on MobileScannerException catch (error) {
+      _startError = _describeError(error);
+    } catch (_) {
+      _startError = '相機啟動失敗，請確認權限後重試';
+    } finally {
+      if (mounted) setState(() => _starting = false);
+    }
+  }
+
+  Future<void> _stopCamera() async {
+    try {
+      await _controller.stop();
+    } catch (_) {
+      // 已停止或軌道已被系統釋放，忽略。
+    }
+    _cameraStarted = false;
+    _lineController.stop();
+  }
+
+  Future<void> _restartCamera() async {
+    await _stopCamera();
+    await _startCamera();
+  }
+
+  String _describeError(MobileScannerException error) {
+    switch (error.errorCode) {
+      case MobileScannerErrorCode.permissionDenied:
+        return '相機權限被拒絕。\n請至系統「設定 → 相機」允許存取，再按重新啟動。';
+      case MobileScannerErrorCode.controllerUninitialized:
+        return '相機控制器尚未初始化，請重試';
+      default:
+        return '相機啟動失敗：${error.errorDetails ?? error.errorCode.name}';
+    }
+  }
+
+  // ── 偵測與左右碼合併 ─────────────────────────────────────────────────
+  void _onDetect(BarcodeCapture capture) {
+    if (_handling) return;
+
+    String? left;
+    String? right;
+    double leftX = double.infinity;
+    double rightX = double.infinity;
+
+    for (final barcode in capture.barcodes) {
+      final value = barcode.rawValue?.trim();
+      if (value == null || value.isEmpty) continue;
+      if (_seenCodes.contains(value)) continue;
+
+      final x = _barcodeLeftEdge(barcode);
+      final (kind, code) = InvoiceDraftMapper.classify(value);
+      switch (kind) {
+        case InvoiceCodeKind.right:
+          // 右側 QR Code（以 ** 起始）
+          if (x < rightX) {
+            rightX = x;
+            right = code;
+          }
+        case InvoiceCodeKind.left:
+          // 左側 QR Code（官方左碼：字軌起＋嚴格驗證）
+          if (x < leftX) {
+            leftX = x;
+            left = code;
+          }
+        case InvoiceCodeKind.none:
+          break; // 非發票碼——不理（狀態列有引導文案）
+      }
+    }
+
+    var changed = false;
+    if (left != null && left != _leftCode) {
+      _leftCode = left;
+      changed = true;
+    }
+    if (right != null && right != _rightCode) {
+      _rightCode = right;
+      changed = true;
+    }
+    if (changed) {
+      HapticFeedback.selectionClick();
+      setState(() {});
+    }
+
+    if (_leftCode != null && _rightCode != null && !_handling) {
+      _mergeAndReview();
+    }
+  }
+
+  double _barcodeLeftEdge(Barcode barcode) {
+    final corners = barcode.corners;
+    if (corners.isEmpty) return 0;
+    var minX = double.infinity;
+    for (final corner in corners) {
+      if (corner.dx < minX) minX = corner.dx;
+    }
+    return minX;
+  }
+
+  /// 左右碼齊 → 合併解析 → 確認清單。
+  Future<void> _mergeAndReview() async {
+    _handling = true;
+    HapticFeedback.mediumImpact();
+    vibrateSuccess();
+
+    final draft =
+        InvoiceDraftMapper.fromCodes(_leftCode!, _rightCode) ??
+        InvoiceDraftMapper.fromCodes(_leftCode!, null);
+    if (draft == null) {
+      _handling = false;
+      if (!mounted) return;
+      ScaffoldMessenger.of(context)
+          .showSnackBar(const SnackBar(content: Text('解析失敗——請重新掃描')));
+      setState(() {
+        _leftCode = null;
+        _rightCode = null;
+      });
+      return;
+    }
+    _seenCodes.add(_leftCode!);
+    final right = _rightCode;
+    if (right != null) _seenCodes.add(right);
+    _submitDraft(draft);
+  }
+
+  /// 草稿送出（唯一入口）：解除解析鎖→清暫存→加入→listen 推入確認清單。
+  void _submitDraft(TransactionDraft draft) {
+    setState(() => _handling = false); // 解析完成——交棒確認清單
+    final notifier = ref.read(scanDraftsProvider.notifier);
+    notifier.reset();
+    notifier.add(ScannedItem(draft: draft));
+  }
+
+  /// 僅用左碼（右碼未現／不想採明細）——票頭＋左碼內明細照樣入單。
+  Future<void> _openLeftOnly() async {
+    if (_leftCode == null || _handling) return;
+    _handling = true;
+    HapticFeedback.mediumImpact();
+    vibrateSuccess();
+
+    final draft = InvoiceDraftMapper.fromCodes(_leftCode!, null);
+    if (draft == null) {
+      _handling = false;
+      if (!mounted) return;
+      ScaffoldMessenger.of(context)
+          .showSnackBar(const SnackBar(content: Text('解析失敗——請重新掃描')));
+      return;
+    }
+    _seenCodes.add(_leftCode!);
+    _submitDraft(draft);
+  }
+
+  /// 手動開一筆（空白確認卡——號碼/金額確認頁補）。
+  Future<void> _openManualEntry() async {
+    if (_handling) return;
+    _submitDraft(TransactionDraft.blank(DateTime.now()));
+  }
+
+  /// 從圖片匯入（PC／相機不可用路徑；檔案選擇→解 QR→確認清單）。
+  Future<void> _importFromPhoto() async {
+    if (_handling) return;
+    _handling = true;
+    final item = await ref.read(importPipelineProvider)();
+    if (!mounted) return;
+    if (item == null) {
+      setState(() => _handling = false); // 使用者取消
+      return;
+    }
+    _submitDraft(item.draft);
+  }
+
+  /// 推入確認清單：掃描暫停（_handling），返回後重置 latch 續掃。
+  ///
+  /// 已入單條碼留在 [_seenCodes]——同張發票還在畫面中不會重複 latch。
+  Future<void> _openReview(ScannedItem item) async {
+    _handling = true;
+    await Navigator.of(
+      context,
+    ).push(MaterialPageRoute<void>(builder: (_) => ReviewPage(items: [item])));
+    if (!mounted) return;
+    ref.read(scanDraftsProvider.notifier).reset();
+    setState(() {
+      _leftCode = null;
+      _rightCode = null;
+      _handling = false;
+    });
+  }
+
+  void _resetBuffer() {
+    setState(() {
+      _leftCode = null;
+      _rightCode = null;
+      _seenCodes.clear();
+    });
+  }
+
+  // ── UI ────────────────────────────────────────────────────────────────
+  @override
+  Widget build(BuildContext context) {
+    // **影像回放注入契約**（dsl §3.2；FE 情境以解析結果注入
+    // scanDraftsProvider）：草稿暫存非空 → 推入確認清單。
+    // 相機合併／僅用左碼／手動開一筆／圖片匯入四路徑**皆經 add——單一出口**。
+    ref.listen(scanDraftsProvider, (prev, next) {
+      if (_handling || next.isEmpty) return;
+      _openReview(next.last);
+    });
+    return Scaffold(
+      backgroundColor: Colors.black,
+      body: Stack(
+        fit: StackFit.expand,
+        children: [
+          MobileScanner(
+            controller: _controller,
+            onDetect: _onDetect,
+            fit: BoxFit.cover,
+            placeholderBuilder: (_) => _buildPlaceholder(),
+            errorBuilder: (context, error) =>
+                _buildError(context, _describeError(error)),
+          ),
+          // 取景框動畫
+          AnimatedBuilder(
+            animation: _lineController,
+            builder: (context, _) => CustomPaint(
+              painter: ScanOverlayPainter(
+                progress: _lineController.value,
+                leftFound: _leftCode != null,
+                rightFound: _rightCode != null,
+              ),
+            ),
+          ),
+          // 頂部列
+          SafeArea(
+            child: Align(
+              alignment: Alignment.topLeft,
+              child: Padding(
+                padding: const EdgeInsets.all(8),
+                child: Row(
+                  children: [
+                    IconButton(
+                      style: IconButton.styleFrom(
+                        backgroundColor: Colors.black38,
+                        foregroundColor: Colors.white,
+                      ),
+                      icon: const Icon(Icons.close),
+                      onPressed: () => Navigator.of(context).maybePop(),
+                    ),
+                    const Spacer(),
+                    if (!kIsWeb)
+                      IconButton(
+                        style: IconButton.styleFrom(
+                          backgroundColor: Colors.black38,
+                          foregroundColor: Colors.white,
+                        ),
+                        icon: const Icon(Icons.flash_on),
+                        onPressed: () => _controller.toggleTorch(),
+                      ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+          // 底部狀態與操作
+          SafeArea(
+            child: Align(
+              alignment: Alignment.bottomCenter,
+              child: _buildBottomPanel(context),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildPlaceholder() {
+    return Container(
+      color: Colors.black,
+      alignment: Alignment.center,
+      child: const Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          CircularProgressIndicator(color: Colors.white),
+          SizedBox(height: 16),
+          Text('正在準備相機…', style: TextStyle(color: Colors.white70)),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildError(BuildContext context, String message) {
+    return Container(
+      color: Colors.black,
+      alignment: Alignment.center,
+      padding: const EdgeInsets.all(32),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          const Icon(Icons.no_photography, color: Colors.white54, size: 56),
+          const SizedBox(height: 16),
+          Text(
+            message,
+            textAlign: TextAlign.center,
+            style: const TextStyle(color: Colors.white70, height: 1.5),
+          ),
+          const SizedBox(height: 24),
+          FilledButton.icon(
+            icon: const Icon(Icons.refresh),
+            label: const Text('重新啟動相機'),
+            onPressed: _startCamera,
+          ),
+          const SizedBox(height: 8),
+          TextButton.icon(
+            icon: const Icon(Icons.photo_library, size: 18),
+            label: const Text('從圖片匯入'),
+            style: TextButton.styleFrom(foregroundColor: Colors.white70),
+            onPressed: _importFromPhoto,
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildBottomPanel(BuildContext context) {
+    final hasAny = _leftCode != null || _rightCode != null;
+    return Container(
+      margin: const EdgeInsets.all(16),
+      padding: const EdgeInsets.fromLTRB(16, 14, 16, 14),
+      decoration: BoxDecoration(
+        color: Colors.black54,
+        borderRadius: BorderRadius.circular(18),
+      ),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Row(
+            children: [
+              Expanded(
+                child: _statusChip(
+                  '左碼（票頭）',
+                  _leftCode != null,
+                  _leftCode?.length,
+                ),
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: _statusChip(
+                  '右碼（明細）',
+                  _rightCode != null,
+                  _rightCode?.length,
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 10),
+          Text(
+            _statusText(),
+            textAlign: TextAlign.center,
+            style: const TextStyle(
+              color: Colors.white70,
+              fontSize: 13.5,
+              height: 1.4,
+            ),
+          ),
+          const SizedBox(height: 10),
+          Row(
+            children: [
+              if (!_cameraStarted)
+                Expanded(
+                  child: FilledButton.icon(
+                    onPressed: _starting ? null : _startCamera,
+                    icon: _starting
+                        ? const SizedBox(
+                            width: 18,
+                            height: 18,
+                            child: CircularProgressIndicator(strokeWidth: 2),
+                          )
+                        : const Icon(Icons.photo_camera),
+                    label: Text(_starting ? '啟動中…' : '啟動相機'),
+                  ),
+                )
+              else ...[
+                if (_leftCode != null && _rightCode == null)
+                  Expanded(
+                    child: OutlinedButton.icon(
+                      style: OutlinedButton.styleFrom(
+                        foregroundColor: Colors.white,
+                        side: const BorderSide(color: Colors.white38),
+                      ),
+                      onPressed: _openLeftOnly,
+                      icon: const Icon(Icons.info_outline, size: 18),
+                      label: const Text('僅用左碼'),
+                    ),
+                  ),
+                if (hasAny) ...[
+                  const SizedBox(width: 10),
+                  OutlinedButton(
+                    style: OutlinedButton.styleFrom(
+                      foregroundColor: Colors.white,
+                      side: const BorderSide(color: Colors.white38),
+                    ),
+                    onPressed: _resetBuffer,
+                    child: const Text('重置'),
+                  ),
+                ],
+              ],
+            ],
+          ),
+          if (_cameraStarted) ...[
+            const SizedBox(height: 4),
+            Row(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                TextButton.icon(
+                  onPressed: _importFromPhoto,
+                  icon: const Icon(Icons.photo_library, size: 16),
+                  label: const Text('從圖片匯入', style: TextStyle(fontSize: 12.5)),
+                  style: TextButton.styleFrom(
+                    foregroundColor: Colors.white54,
+                    visualDensity: VisualDensity.compact,
+                  ),
+                ),
+                const SizedBox(width: 8),
+                TextButton.icon(
+                  onPressed: _openManualEntry,
+                  icon: const Icon(Icons.edit_note, size: 16),
+                  label: const Text('手動開一筆', style: TextStyle(fontSize: 12.5)),
+                  style: TextButton.styleFrom(
+                    foregroundColor: Colors.white54,
+                    visualDensity: VisualDensity.compact,
+                  ),
+                ),
+              ],
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+
+  Widget _statusChip(String label, bool found, int? length) {
+    final color = found ? const Color(0xFF4CAF50) : Colors.white24;
+    return Container(
+      padding: const EdgeInsets.symmetric(vertical: 8, horizontal: 12),
+      decoration: BoxDecoration(
+        color: found ? const Color(0x334CAF50) : Colors.white10,
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: color),
+      ),
+      child: Row(
+        children: [
+          Icon(
+            found ? Icons.check_circle : Icons.radio_button_unchecked,
+            size: 18,
+            color: found ? const Color(0xFF4CAF50) : Colors.white38,
+          ),
+          const SizedBox(width: 8),
+          Text(
+            found ? '$label ✓' : label,
+            style: TextStyle(
+              color: found ? Colors.white : Colors.white54,
+              fontWeight: FontWeight.w600,
+              fontSize: 13,
+            ),
+          ),
+          const Spacer(),
+          if (length != null)
+            Text(
+              '$length碼',
+              style: const TextStyle(color: Colors.white38, fontSize: 11),
+            ),
+        ],
+      ),
+    );
+  }
+
+  String _statusText() {
+    if (!_cameraStarted) {
+      return _startError ?? '點擊「啟動相機」開始掃描（HTTPS 環境必備）';
+    }
+    if (_leftCode != null && _rightCode == null) {
+      return '已讀到左碼，請將右側（** 開頭）QR Code 也對準右框\n或點「僅用左碼」先查看基本資訊';
+    }
+    if (_leftCode == null && _rightCode != null) {
+      return '已讀到右碼，請將左側 QR Code 對準左框';
+    }
+    if (_leftCode != null && _rightCode != null) {
+      return '讀取完成，解析中…';
+    }
+    return '請將發票左右兩個 QR Code 同時對準取景框\n發票距離鏡頭約 10~15 公分';
+  }
+}

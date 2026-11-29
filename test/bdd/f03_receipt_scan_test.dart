@@ -8,14 +8,14 @@ import 'package:ledger_sync/application/scan/attachment_store.dart';
 import 'package:ledger_sync/application/scan/blob_store_factory.dart';
 import 'package:ledger_sync/core/clock.dart';
 import 'package:ledger_sync/data/sqlite/app_database.dart';
+import 'package:ledger_sync/application/scan/invoice_draft_mapper.dart';
 import 'package:ledger_sync/domain/entities/transaction_draft.dart';
-import 'package:ledger_sync/domain/services/invoice_qr_parser.dart';
 import 'package:ledger_sync/domain/services/receipt_field_extractor.dart';
 
 import '../helpers/db_fixture.dart';
+import '../helpers/invoice_qr_fixtures.dart' show OcrReceiptFixtures;
 import '../helpers/gherkin/gherkin.dart';
 import '../helpers/in_memory_cloud_adapter.dart';
-import '../helpers/invoice_qr_fixtures.dart';
 
 /// F03-BE 情境執行器（@BE @M4 @FR-S，7 情境：QR 解析/明細合併/回退/
 /// OCR 信賴度/附件定址/離線/效能）。
@@ -33,7 +33,10 @@ void main() {
     _bind(runner, w);
 
     try {
-      final executed = await runner.run(doc, tagFilter: (tags) => tags.contains('@BE'));
+      final executed = await runner.run(
+        doc,
+        tagFilter: (tags) => tags.contains('@BE'),
+      );
       expect(executed, 7, reason: 'F03-BE 應執行 7 個情境');
       // ignore: avoid_print
       print(runner.log.join('\n'));
@@ -133,27 +136,29 @@ void _bind(GherkinRunner runner, _World w) {
   // 雙 QR 先於單 QR（前綴碰撞教訓——dsl §1）。
   runner.on(r'解析左側 QR 字串 {qr} 與右側 QR 字串 {rqr}$', (p) {
     final left = _stripQuotes(p['qr']!);
-    final rawRight = _stripQuotes(p['rqr']!);
-    // `<明細測資: ...>` 哨兵 → T-H6 rightQr（deflate+Base32 產生器）。
-    final right = rawRight.startsWith('<明細測資:') ? InvoiceQrFixtures.rightQr : rawRight;
-    w.draft = InvoiceQrParser.parse(left, right);
+    final right = _stripQuotes(p['rqr']!);
+    w.draft = InvoiceDraftMapper.fromCodes(left, right);
     w.parseUnrecognized = w.draft == null;
   });
 
   runner.on(r'解析左側 QR 字串 {qr}$', (p) {
-    w.draft = InvoiceQrParser.parseLeft(_stripQuotes(p['qr']!));
+    w.draft = InvoiceDraftMapper.fromCodes(_stripQuotes(p['qr']!), null);
     w.parseUnrecognized = w.draft == null;
   });
 
   // 計時變體先於 base（NFR-02）。
   runner.on(r'對 OCR 文字 fixture {n} 執行欄位抽取（計時）$', (p) {
     final sw = Stopwatch()..start();
-    w.extraction = ReceiptFieldExtractor.extract(OcrReceiptFixtures.text(int.parse(p['n']!)));
+    w.extraction = ReceiptFieldExtractor.extract(
+      OcrReceiptFixtures.text(int.parse(p['n']!)),
+    );
     w.lastElapsed = sw.elapsed;
   });
 
   runner.on(r'對 OCR 文字 fixture {n} 執行欄位抽取$', (p) {
-    w.extraction = ReceiptFieldExtractor.extract(OcrReceiptFixtures.text(int.parse(p['n']!)));
+    w.extraction = ReceiptFieldExtractor.extract(
+      OcrReceiptFixtures.text(int.parse(p['n']!)),
+    );
   });
 
   // S5：附件儲存流程＝確認卡儲存（SDD §5.4：SaveTransactionUseCase source=scan
@@ -193,11 +198,6 @@ void _bind(GherkinRunner runner, _World w) {
     expect(draft!.totalMinor.value, total, reason: '草稿總額＝校驗總額');
   });
 
-  runner.on(r'解析結果：商家={m}$', (p) {
-    expect(w.draft, isNotNull, reason: '雙 QR 應合併成功');
-    expect(w.draft!.merchant.value, _stripQuotes(p['m']!), reason: 'FR-S2：右 QR 賣方名稱');
-  });
-
   runner.on(r'明細含 {items}$', (p) {
     final draft = w.draft;
     expect(draft, isNotNull);
@@ -205,8 +205,13 @@ void _bind(GherkinRunner runner, _World w) {
     for (final text in items) {
       final item = _parseItem(text.trim());
       final hit = draft!.lineItems
-          .where((li) => li.name == item.name && li.quantity == item.quantity
-              && li.unitPrice == item.unitPrice && li.amount == item.amount)
+          .where(
+            (li) =>
+                li.name == item.name &&
+                li.quantity == item.quantity &&
+                li.unitPrice == item.unitPrice &&
+                li.amount == item.amount,
+          )
           .isNotEmpty;
       expect(hit, isTrue, reason: 'FR-S2：明細應含 $text');
     }
@@ -222,8 +227,11 @@ void _bind(GherkinRunner runner, _World w) {
     final fallback = TransactionDraft.blank(now);
     w.fallbackDraft = fallback;
     expect(fallback.isFallback, isTrue);
-    expect(fallback.date.value, DateTime(now.year, now.month, now.day),
-        reason: 'FR-S2：回退卡日期=今天');
+    expect(
+      fallback.date.value,
+      DateTime(now.year, now.month, now.day),
+      reason: 'FR-S2：回退卡日期=今天',
+    );
     expect(fallback.totalMinor.value, isNull, reason: '總額留空供手動輸入');
     expect(fallback.merchant.value, isNull, reason: '商家留空');
   });
@@ -233,8 +241,11 @@ void _bind(GherkinRunner runner, _World w) {
     expect(ext, isNotNull, reason: 'OCR 欄位抽取應產出結果');
     expect(ext!.totalMinor.value, _amount(p['amt']!), reason: 'FR-S5：總額抽取');
     expect(ext.date.value, _date(p['date']!), reason: 'FR-S5：日期抽取');
-    expect(ext.date.confidence, double.parse(p['conf']!),
-        reason: 'acceptance S3.5：日期欄信賴 0.5');
+    expect(
+      ext.date.confidence,
+      double.parse(p['conf']!),
+      reason: 'acceptance S3.5：日期欄信賴 0.5',
+    );
   });
 
   runner.on(r'信賴度 < 0.7 的欄位標記為「需人工確認」$', (p) {
@@ -261,7 +272,9 @@ void _bind(GherkinRunner runner, _World w) {
     expect(bytes[1], 0xD8, reason: 'JPEG SOI');
     final decoded = img.decodeImage(bytes);
     expect(decoded, isNotNull);
-    final longest = decoded!.width >= decoded.height ? decoded.width : decoded.height;
+    final longest = decoded!.width >= decoded.height
+        ? decoded.width
+        : decoded.height;
     expect(longest, 1600, reason: 'FR-S4：原圖 4000x3000 → 最長邊 1600');
     expect(AttachmentStore.jpegQuality, 70);
   });
@@ -272,8 +285,11 @@ void _bind(GherkinRunner runner, _World w) {
     final store = AttachmentStore(w.db, newBlobStore(dirPath: w.blobsDir.path));
     final bytes = await store.read(stored!.sha256);
     expect(bytes, isNotNull, reason: 'blob 以 sha256 為鍵（SDD §5.4）');
-    expect(sha256.convert(bytes!).toString(), stored.sha256,
-        reason: '內容定址：鍵=壓縮後內容之 sha256');
+    expect(
+      sha256.convert(bytes!).toString(),
+      stored.sha256,
+      reason: '內容定址：鍵=壓縮後內容之 sha256',
+    );
   });
 
   runner.on(r'attachments 資料列建立且關聯交易$', (p) {
@@ -296,10 +312,21 @@ void _bind(GherkinRunner runner, _World w) {
     expect(draft!.totalMinor.value, _amount(p['amt']!), reason: 'FR-S3：解析結果正確');
   });
 
+  // 泛用總額斷言（**最後註冊**——specific 變體先於 generic，dsl §1 前綴碰撞教訓）。
+  runner.on(r'解析結果：總額={amt}$', (p) {
+    final draft = w.draft;
+    expect(draft, isNotNull, reason: '合併解析應成功');
+    expect(draft!.totalMinor.value, _amount(p['amt']!), reason: 'FR-S2：總額');
+  });
+
   runner.on(r'效能：OCR 欄位抽取耗時 {ms}ms < {limit}ms$', (p) {
     final limit = int.parse(p['limit']!);
-    expect(w.lastElapsed.inMilliseconds, lessThan(limit),
-        reason: 'NFR-02：單張 OCR 抽取 < ${limit}ms（實測 ${w.lastElapsed.inMilliseconds}ms）');
+    expect(
+      w.lastElapsed.inMilliseconds,
+      lessThan(limit),
+      reason:
+          'NFR-02：單張 OCR 抽取 < ${limit}ms（實測 ${w.lastElapsed.inMilliseconds}ms）',
+    );
   });
 }
 
@@ -315,11 +342,17 @@ int _amount(String s) {
 
 DateTime _date(String s) {
   final parts = s.split(RegExp(r'[/-]'));
-  return DateTime(int.parse(parts[0]), int.parse(parts[1]), int.parse(parts[2]));
+  return DateTime(
+    int.parse(parts[0]),
+    int.parse(parts[1]),
+    int.parse(parts[2]),
+  );
 }
 
 /// 明細項文字：「品名 數量×單價=金額」或「品名 金額」（短式）。
-({String name, int quantity, int unitPrice, int amount}) _parseItem(String text) {
+({String name, int quantity, int unitPrice, int amount}) _parseItem(
+  String text,
+) {
   final full = RegExp(r'^(.+?) (\d+)×(\d+)=(\d+)$').firstMatch(text);
   if (full != null) {
     return (
@@ -333,5 +366,10 @@ DateTime _date(String s) {
   expect(short, isNotNull, reason: '明細項格式無法解析：$text');
   // 短式「品名 金額」＝數量 1、單價＝金額（acceptance「茶葉蛋 5」＝1 顆 5 元）。
   final amount = int.parse(short!.group(2)!);
-  return (name: short.group(1)!, quantity: 1, unitPrice: amount, amount: amount);
+  return (
+    name: short.group(1)!,
+    quantity: 1,
+    unitPrice: amount,
+    amount: amount,
+  );
 }

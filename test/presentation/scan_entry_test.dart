@@ -8,7 +8,7 @@ import 'package:ledger_sync/application/scan/scan_state.dart';
 import 'package:ledger_sync/application/sync/sync_coordinator.dart';
 import 'package:ledger_sync/presentation/screens/main_shell_page.dart';
 import 'package:ledger_sync/presentation/screens/scan/import_page.dart';
-import 'package:ledger_sync/presentation/screens/scan/scan_page.dart';
+import 'package:ledger_sync/presentation/screens/scan/invoice_camera_scan_page.dart';
 import 'package:ledger_sync/presentation/theme/app_theme.dart';
 
 import '../helpers/db_fixture.dart';
@@ -16,17 +16,26 @@ import '../helpers/in_memory_cloud_adapter.dart';
 
 /// 掃描入口護欄（F03-FR-S6；PM 2026-10-29 回報「快捷沒反應／看不到 QRCODE」）：
 /// - 桌面（無相機）→ **相簿/檔案匯入頁**（`ImportPage`）——PC 版設計如此。
-/// - 有相機（手機）→ **QR 掃描頁**（`ScanPage`）。
+/// - 有相機（手機/web PWA）→ **QR 掃描頁**（`InvoiceCameraScanPage`，camara_QR 方案）。
 /// 兩者皆由 ⌘⇧S／Ctrl+⇧S 開啟（全 App 僅 2 組快捷鍵之一）。
 void main() {
-  Future<void> pressCtrlShiftS(WidgetTester tester) async {
+  Future<void> pressCtrlShiftS(
+    WidgetTester tester, {
+    bool settle = true,
+  }) async {
     await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
     await tester.sendKeyDownEvent(LogicalKeyboardKey.shiftLeft);
     await tester.sendKeyDownEvent(LogicalKeyboardKey.keyS);
     await tester.sendKeyUpEvent(LogicalKeyboardKey.keyS);
     await tester.sendKeyUpEvent(LogicalKeyboardKey.shiftLeft);
     await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
-    await tester.pumpAndSettle();
+    if (settle) {
+      await tester.pumpAndSettle();
+    } else {
+      // 掃描頁（相機 placeholder 轉圈）永不收斂——有界 pump（兩拍確保路由推入）。
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 600));
+    }
   }
 
   Future<void> pump(WidgetTester tester, {required bool camera}) async {
@@ -36,18 +45,25 @@ void main() {
     tester.view.physicalSize = const Size(1600, 900);
     tester.view.devicePixelRatio = 1.0;
     addTearDown(tester.view.reset);
-    final container = ProviderContainer(overrides: [
-      dbProvider.overrideWithValue(db),
-      syncCoordinatorProvider.overrideWithValue(
-          SyncCoordinator(db, InMemoryCloudAdapter(), deviceId: 'd-A')),
-      cameraAvailableProvider.overrideWith(() => _Cam(camera)),
-    ]);
+    final container = ProviderContainer(
+      overrides: [
+        dbProvider.overrideWithValue(db),
+        syncCoordinatorProvider.overrideWithValue(
+          SyncCoordinator(db, InMemoryCloudAdapter(), deviceId: 'd-A'),
+        ),
+        cameraAvailableProvider.overrideWith(() => _Cam(camera)),
+      ],
+    );
     addTearDown(container.dispose);
-    await tester.pumpWidget(UncontrolledProviderScope(
-      container: container,
-      child: MaterialApp(
-          theme: buildAppTheme(Brightness.light), home: const MainShellPage()),
-    ));
+    await tester.pumpWidget(
+      UncontrolledProviderScope(
+        container: container,
+        child: MaterialApp(
+          theme: buildAppTheme(Brightness.light),
+          home: const MainShellPage(),
+        ),
+      ),
+    );
     await tester.pumpAndSettle();
   }
 
@@ -58,7 +74,11 @@ void main() {
     await pressCtrlShiftS(tester);
 
     expect(find.byType(ImportPage), findsOneWidget, reason: 'Ctrl+⇧S 應開啟匯入頁');
-    expect(find.byType(ScanPage), findsNothing, reason: 'PC 無相機 → 不走 QR 掃描頁');
+    expect(
+      find.byType(InvoiceCameraScanPage),
+      findsNothing,
+      reason: 'PC 無相機 → 不走 QR 掃描頁',
+    );
     expect(find.byKey(const Key('import-pick')), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
@@ -66,9 +86,13 @@ void main() {
   testWidgets('有相機（手機）：⌘⇧S → 開啟 **QR 掃描**頁', (tester) async {
     await pump(tester, camera: true);
 
-    await pressCtrlShiftS(tester);
+    await pressCtrlShiftS(tester, settle: false);
 
-    expect(find.byType(ScanPage), findsOneWidget, reason: '有相機 → QR 掃描頁');
+    expect(
+      find.byType(InvoiceCameraScanPage),
+      findsOneWidget,
+      reason: '有相機 → QR 掃描頁',
+    );
     expect(tester.takeException(), isNull);
   });
 
@@ -80,24 +104,37 @@ void main() {
     tester.view.physicalSize = const Size(390, 844); // 手機直向寬
     tester.view.devicePixelRatio = 1.0;
     addTearDown(tester.view.reset);
-    final container = ProviderContainer(overrides: [
-      dbProvider.overrideWithValue(db),
-      syncCoordinatorProvider.overrideWithValue(
-          SyncCoordinator(db, InMemoryCloudAdapter(), deviceId: 'd-A')),
-      cameraAvailableProvider.overrideWith(() => _Cam(false)),
-    ]);
+    final container = ProviderContainer(
+      overrides: [
+        dbProvider.overrideWithValue(db),
+        syncCoordinatorProvider.overrideWithValue(
+          SyncCoordinator(db, InMemoryCloudAdapter(), deviceId: 'd-A'),
+        ),
+        cameraAvailableProvider.overrideWith(() => _Cam(false)),
+      ],
+    );
     addTearDown(container.dispose);
-    await tester.pumpWidget(UncontrolledProviderScope(
-      container: container,
-      child: MaterialApp(
-          theme: buildAppTheme(Brightness.light), home: const MainShellPage()),
-    ));
+    await tester.pumpWidget(
+      UncontrolledProviderScope(
+        container: container,
+        child: MaterialApp(
+          theme: buildAppTheme(Brightness.light),
+          home: const MainShellPage(),
+        ),
+      ),
+    );
     await tester.pumpAndSettle();
 
-    expect(find.byKey(const Key('fab-scan')), findsNothing,
-        reason: '掃描 FAB 已移除（PM 2026-11-23）');
-    expect(find.byKey(const Key('fab-quick-entry')), findsOneWidget,
-        reason: '快記 FAB 保留');
+    expect(
+      find.byKey(const Key('fab-scan')),
+      findsNothing,
+      reason: '掃描 FAB 已移除（PM 2026-11-23）',
+    );
+    expect(
+      find.byKey(const Key('fab-quick-entry')),
+      findsOneWidget,
+      reason: '快記 FAB 保留',
+    );
     expect(tester.takeException(), isNull);
   });
 }

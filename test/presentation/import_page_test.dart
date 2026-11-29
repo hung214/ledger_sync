@@ -4,8 +4,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ledger_sync/application/providers.dart';
+import 'package:ledger_sync/application/scan/invoice_draft_mapper.dart';
 import 'package:ledger_sync/application/scan/scan_state.dart';
-import 'package:ledger_sync/domain/services/invoice_qr_parser.dart';
 import 'package:ledger_sync/presentation/screens/scan/import_page.dart';
 import 'package:ledger_sync/presentation/screens/scan/review_page.dart';
 import 'package:ledger_sync/presentation/theme/app_theme.dart';
@@ -21,24 +21,34 @@ void main() {
     final db = DbFixture.create();
     addTearDown(db.close);
     await DbFixture.seedStandardScenario(db);
-    final draft = InvoiceQrParser.parse(
-        InvoiceQrFixtures.leftQr77, InvoiceQrFixtures.rightQr)!;
+    final draft = InvoiceDraftMapper.fromCodes(
+      InvoiceQrFixtures.officialLeftWithItems,
+      InvoiceQrFixtures.officialRightQr,
+    )!;
     final item = ScannedItem(
-        draft: draft, photoBytes: Uint8List.fromList(const [1, 2, 3]));
+      draft: draft,
+      photoBytes: Uint8List.fromList(const [1, 2, 3]),
+    );
 
-    final container = ProviderContainer(overrides: [
-      dbProvider.overrideWithValue(db),
-      importPipelineProvider.overrideWithValue(() async => item),
-    ]);
+    final container = ProviderContainer(
+      overrides: [
+        dbProvider.overrideWithValue(db),
+        importPipelineProvider.overrideWithValue(() async => item),
+      ],
+    );
     addTearDown(container.dispose);
     tester.view.physicalSize = const Size(500, 1200);
     tester.view.devicePixelRatio = 1.0;
     addTearDown(tester.view.reset);
-    await tester.pumpWidget(UncontrolledProviderScope(
-      container: container,
-      child: MaterialApp(
-          theme: buildAppTheme(Brightness.light), home: const ImportPage()),
-    ));
+    await tester.pumpWidget(
+      UncontrolledProviderScope(
+        container: container,
+        child: MaterialApp(
+          theme: buildAppTheme(Brightness.light),
+          home: const ImportPage(),
+        ),
+      ),
+    );
     await tester.pumpAndSettle();
 
     expect(find.text('掃描／匯入圖片'), findsOneWidget, reason: '桌面匯入頁（原「相簿/檔案匯入」）');
@@ -49,7 +59,11 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.byType(ReviewPage), findsOneWidget, reason: '選檔後進確認頁');
-    expect(find.textContaining('測試超商'), findsWidgets, reason: 'QR 商家帶入');
+    expect(
+      find.textContaining('ZJ71292204'),
+      findsWidgets,
+      reason: '發票號帶入（官方 QR 無商家名稱）',
+    );
     expect(tester.takeException(), isNull);
   });
 
@@ -57,19 +71,25 @@ void main() {
     final db = DbFixture.create();
     addTearDown(db.close);
     await DbFixture.seedStandardScenario(db);
-    final container = ProviderContainer(overrides: [
-      dbProvider.overrideWithValue(db),
-      importPipelineProvider.overrideWithValue(() async => null), // 取消
-    ]);
+    final container = ProviderContainer(
+      overrides: [
+        dbProvider.overrideWithValue(db),
+        importPipelineProvider.overrideWithValue(() async => null), // 取消
+      ],
+    );
     addTearDown(container.dispose);
     tester.view.physicalSize = const Size(500, 1200);
     tester.view.devicePixelRatio = 1.0;
     addTearDown(tester.view.reset);
-    await tester.pumpWidget(UncontrolledProviderScope(
-      container: container,
-      child: MaterialApp(
-          theme: buildAppTheme(Brightness.light), home: const ImportPage()),
-    ));
+    await tester.pumpWidget(
+      UncontrolledProviderScope(
+        container: container,
+        child: MaterialApp(
+          theme: buildAppTheme(Brightness.light),
+          home: const ImportPage(),
+        ),
+      ),
+    );
     await tester.pumpAndSettle();
 
     await tester.tap(find.byKey(const Key('import-pick')));
