@@ -32,6 +32,8 @@
   明細碼未等到（跨碼斷項）②Big5 亂碼丟行）——待 PM 放該張照片進
   test/fixtures/invoices/ 跑 fixture 報告確診
 
+- [x] **CSV 匯入 RFC 4180**（匯出↔匯入筆數錯亂——多行備註引號欄位
+  被物理行切割；round-trip 測試含多行/逗號/引號）
 - [x] **made2 移除＋iOS 備註只放發票號**（PM 2026-11-28 裁決：繁中亂碼
   iOS web 層無法還原——Apple 偵測器不回位元組；Android ML Kit 正常＝
   平台分流）
