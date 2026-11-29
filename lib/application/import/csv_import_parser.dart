@@ -1,4 +1,3 @@
-import 'dart:convert';
 
 import 'package:intl/intl.dart';
 
@@ -44,7 +43,14 @@ class CsvImportParser {
     'amount': ['amount', '金額'],
     'currency': ['currency', '幣別', '貨幣'],
     'account': ['account', '帳戶', '帳號'],
-    'toAccount': ['to account', 'transfer account', '轉入帳戶', '轉出至', '目標帳戶', '轉入'],
+    'toAccount': [
+      'to account',
+      'transfer account',
+      '轉入帳戶',
+      '轉出至',
+      '目標帳戶',
+      '轉入',
+    ],
     'category': ['category', '分類', '類別'],
     'subcategory': ['subcategory', 'sub category', '子分類', '子類別'],
     'merchant': ['payee', 'merchant', '商家', '對象'],
@@ -53,10 +59,11 @@ class CsvImportParser {
 
   /// 解析整份 CSV。
   static CsvParseResult parse(String csv) {
-    final lines = _physicalLines(csv);
-    if (lines.isEmpty) return const CsvParseResult(rows: [], errors: []);
+    final delimiter = _detectDelimiter(csv.split('\n').first);
+    final records = _parseRows(_stripBom(csv), delimiter);
+    if (records.isEmpty) return const CsvParseResult(rows: [], errors: []);
 
-    final header = _split(_stripBom(lines.first), _detectDelimiter(lines.first));
+    final header = records.first;
     final cols = <String, int>{};
     header.asMap().forEach((i, raw) {
       final h = _norm(raw);
@@ -66,18 +73,18 @@ class CsvImportParser {
     });
     final fatal = _missingRequired(cols);
     if (fatal != null) {
-      return CsvParseResult(rows: const [], errors: [
-        ImportError(lineNo: 1, reason: fatal),
-      ]);
+      return CsvParseResult(
+        rows: const [],
+        errors: [ImportError(lineNo: 1, reason: fatal)],
+      );
     }
 
     final rows = <ImportRow>[];
     final errors = <ImportError>[];
     final skippedCurrency = <ImportRow>[];
-    for (var i = 1; i < lines.length; i++) {
-      final line = lines[i];
-      if (line.trim().isEmpty) continue;
-      final c = _split(line, _detectDelimiter(lines.first));
+    for (var i = 1; i < records.length; i++) {
+      final c = records[i];
+      if (c.every((f) => f.trim().isEmpty)) continue; // 空列略過
       String? cell(String key) {
         final idx = cols[key];
         if (idx == null || idx >= c.length) return null;
@@ -87,15 +94,21 @@ class CsvImportParser {
 
       final lineNo = i + 1;
       final amountRaw = cell('amount');
-      final amountMinor = amountRaw == null ? null : parseAmountMinor(amountRaw);
+      final amountMinor = amountRaw == null
+          ? null
+          : parseAmountMinor(amountRaw);
       if (amountMinor == null) {
-        errors.add(ImportError(lineNo: lineNo, reason: '金額無法解析：${amountRaw ?? '（空）'}'));
+        errors.add(
+          ImportError(lineNo: lineNo, reason: '金額無法解析：${amountRaw ?? '（空）'}'),
+        );
         continue;
       }
       final dateRaw = cell('date');
       final date = dateRaw == null ? null : parseDate(dateRaw);
       if (date == null) {
-        errors.add(ImportError(lineNo: lineNo, reason: '日期無法解析：${dateRaw ?? '（空）'}'));
+        errors.add(
+          ImportError(lineNo: lineNo, reason: '日期無法解析：${dateRaw ?? '（空）'}'),
+        );
         continue;
       }
       final account = cell('account');
@@ -105,8 +118,9 @@ class CsvImportParser {
       }
       final kind = parseKind(cell('type'), amountMinor < 0);
       if (kind == null) {
-        errors.add(ImportError(
-            lineNo: lineNo, reason: '類型無法辨識：${cell('type')}'));
+        errors.add(
+          ImportError(lineNo: lineNo, reason: '類型無法辨識：${cell('type')}'),
+        );
         continue;
       }
       if (kind == ImportKind.transfer && cell('toAccount') == null) {
@@ -133,7 +147,11 @@ class CsvImportParser {
       }
       rows.add(row);
     }
-    return CsvParseResult(rows: rows, errors: errors, skippedCurrency: skippedCurrency);
+    return CsvParseResult(
+      rows: rows,
+      errors: errors,
+      skippedCurrency: skippedCurrency,
+    );
   }
 
   /// 金額字串 → minor（**保留負號**；方向由 Type 欄決定，負號僅供空 Type 推定）。
@@ -222,7 +240,65 @@ class CsvImportParser {
   static String _stripBom(String s) =>
       s.startsWith('\uFEFF') ? s.substring(1) : s;
 
-  static List<String> _physicalLines(String csv) => LineSplitter.split(csv).toList();
+  /// **RFC 4180 記錄解析**（匯出↔匯入筆數一致性修復——PM 2026-11-28）：
+  /// 匯出端對含逗號/引號/**換行**的欄位加引號（多行備註）——舊解析以
+  /// 物理行切割＋裸 split＝引號內換行被切斷→一筆變多筆（筆數錯亂）。
+  /// 本解析：引號內的換行/分隔符為**欄位內容**、`""`＝字面引號。
+  static List<List<String>> _parseRows(String csv, String delimiter) {
+    final rows = <List<String>>[];
+    final field = StringBuffer();
+    final row = <String>[];
+    var inQuotes = false;
+    var i = 0;
+    while (i < csv.length) {
+      final ch = csv[i];
+      if (inQuotes) {
+        if (ch == '"') {
+          if (i + 1 < csv.length && csv[i + 1] == '"') {
+            field.write('"'); // "" ＝字面引號
+            i += 2;
+            continue;
+          }
+          inQuotes = false;
+          i++;
+          continue;
+        }
+        field.write(ch);
+        i++;
+        continue;
+      }
+      if (ch == '"') {
+        inQuotes = true;
+        i++;
+        continue;
+      }
+      if (ch == '\r') {
+        i++;
+        continue;
+      }
+      if (ch == '\n') {
+        row.add(field.toString());
+        field.clear();
+        rows.add(List.of(row));
+        row.clear();
+        i++;
+        continue;
+      }
+      if (ch == delimiter) {
+        row.add(field.toString());
+        field.clear();
+        i++;
+        continue;
+      }
+      field.write(ch);
+      i++;
+    }
+    if (field.isNotEmpty || row.isNotEmpty) {
+      row.add(field.toString());
+      rows.add(List.of(row));
+    }
+    return rows;
+  }
 
   static String _detectDelimiter(String headerLine) {
     var best = ',';
@@ -240,41 +316,14 @@ class CsvImportParser {
   static String _norm(String s) => s.trim().toLowerCase().replaceAll(' ', '');
 
   /// CSV 單列切分（支援雙引號欄位；`""`＝跳脫引號）。
-  static List<String> _split(String line, String delim) {
-    final out = <String>[];
-    final buf = StringBuffer();
-    var inQuote = false;
-    for (var i = 0; i < line.length; i++) {
-      final c = line[i];
-      if (c == '"') {
-        if (inQuote && i + 1 < line.length && line[i + 1] == '"') {
-          buf.write('"');
-          i++;
-        } else {
-          inQuote = !inQuote;
-        }
-      } else if (!inQuote && c == delim) {
-        out.add(buf.toString());
-        buf.clear();
-      } else {
-        buf.write(c);
-      }
-    }
-    out.add(buf.toString());
-    return out;
-  }
-
   /// 必要欄位檢查（date/amount/account）——缺任一＝整份無法解析。
   static String? _missingRequired(Map<String, int> cols) {
     const requiredKeys = ['date', 'amount', 'account'];
-    final missing =
-        requiredKeys.where((k) => !cols.containsKey(k)).toList(growable: false);
+    final missing = requiredKeys
+        .where((k) => !cols.containsKey(k))
+        .toList(growable: false);
     if (missing.isEmpty) return null;
-    final zh = {
-      'date': '日期',
-      'amount': '金額',
-      'account': '帳戶',
-    };
+    final zh = {'date': '日期', 'amount': '金額', 'account': '帳戶'};
     return '表頭缺少必要欄位：${missing.map((m) => '$m（${zh[m]}）').join('、')}';
   }
 }
