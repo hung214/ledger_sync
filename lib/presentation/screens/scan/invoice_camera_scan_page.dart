@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:ui' show ImageFilter;
 
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
@@ -19,8 +20,11 @@ import 'scan_overlay.dart';
 /// 同時讀取發票左右兩個 QR Code 後合併解析（`InvoiceDraftMapper`→
 /// `InvoiceParser`）→ 確認清單（ReviewPage）逐張入帳。
 ///
+/// 相機啟動（PM 2026-11-30）：**進頁自動啟動**——掃描入口點擊即使用者
+/// 手勢（transient activation 涵蓋進頁後幀）；autoStart: false 仍保留
+/// （啟動時機由本頁控制，配合生命週期停啟）。
+///
 /// iOS PWA 黑畫面避坑（PM 獨立專案實測有效）：
-/// - 相機必須在使用者點擊（手勢）中啟動（autoStart: false＋「啟動相機」鈕）；
 /// - 進入背景（visibilitychange → AppLifecycleState.hidden/paused）時
 ///   徹底停止串流釋放軌道，回到前景後重新啟動並重新綁定預覽。
 class InvoiceCameraScanPage extends ConsumerStatefulWidget {
@@ -32,9 +36,12 @@ class InvoiceCameraScanPage extends ConsumerStatefulWidget {
 }
 
 class _InvoiceCameraScanPageState extends ConsumerState<InvoiceCameraScanPage>
-    with WidgetsBindingObserver, SingleTickerProviderStateMixin {
+    with WidgetsBindingObserver, TickerProviderStateMixin {
   late final MobileScannerController _controller;
   late final AnimationController _lineController;
+
+  /// 讀取成功時的向外擴散脈衝。
+  late final AnimationController _pulseController;
 
   String? _leftCode;
   String? _rightCode;
@@ -57,11 +64,21 @@ class _InvoiceCameraScanPageState extends ConsumerState<InvoiceCameraScanPage>
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    // **進頁自動啟動相機**（PM 2026-11-30）：掃描入口點擊＝使用者手勢，
+    // iOS Safari transient activation（約 5 秒）涵蓋進頁後幀的
+    // getUserMedia——權限已記憶時免手勢、首次使用由瀏覽器彈權限詢問。
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) _startCamera();
+    });
     // 掃描線動畫：**相機啟動中才跑**（未啟動重複＝測試 pumpAndSettle
     // 永不收斂＋無謂耗電；start/stop 時切換）。
     _lineController = AnimationController(
       vsync: this,
       duration: const Duration(milliseconds: 1800),
+    );
+    _pulseController = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 650),
     );
     _controller = MobileScannerController(
       autoStart: false,
@@ -80,6 +97,7 @@ class _InvoiceCameraScanPageState extends ConsumerState<InvoiceCameraScanPage>
     WidgetsBinding.instance.removeObserver(this);
     _barcodesSub?.cancel();
     _lineController.dispose();
+    _pulseController.dispose();
     _controller.dispose();
     super.dispose();
   }
@@ -189,6 +207,7 @@ class _InvoiceCameraScanPageState extends ConsumerState<InvoiceCameraScanPage>
     }
     if (changed) {
       HapticFeedback.selectionClick();
+      _pulseController.forward(from: 0);
       setState(() {});
     }
 
@@ -339,14 +358,21 @@ class _InvoiceCameraScanPageState extends ConsumerState<InvoiceCameraScanPage>
             ),
           // 取景框動畫
           AnimatedBuilder(
-            animation: _lineController,
-            builder: (context, _) => CustomPaint(
-              painter: ScanOverlayPainter(
-                progress: _lineController.value,
-                leftFound: _leftCode != null,
-                rightFound: _rightCode != null,
-              ),
-            ),
+            animation: Listenable.merge([_lineController, _pulseController]),
+            builder: (context, _) {
+              final bothFound = _leftCode != null && _rightCode != null;
+              return CustomPaint(
+                painter: ScanOverlayPainter(
+                  progress: _lineController.value,
+                  leftFound: _leftCode != null,
+                  rightFound: _rightCode != null,
+                  pulse: bothFound || _pulseController.isAnimating
+                      ? _pulseController.value
+                      : 0,
+                  showScanLine: !bothFound,
+                ),
+              );
+            },
           ),
           // 頂部列
           SafeArea(
@@ -449,152 +475,197 @@ class _InvoiceCameraScanPageState extends ConsumerState<InvoiceCameraScanPage>
 
   Widget _buildBottomPanel(BuildContext context) {
     final hasAny = _leftCode != null || _rightCode != null;
-    return Container(
-      margin: const EdgeInsets.all(16),
-      padding: const EdgeInsets.fromLTRB(16, 14, 16, 14),
-      decoration: BoxDecoration(
-        color: Colors.black54,
-        borderRadius: BorderRadius.circular(18),
-      ),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Row(
-            children: [
-              Expanded(
-                child: _statusChip(
-                  '左碼（票頭）',
-                  _leftCode != null,
-                  _leftCode?.length,
-                ),
-              ),
-              const SizedBox(width: 10),
-              Expanded(
-                child: _statusChip(
-                  '右碼（明細）',
-                  _rightCode != null,
-                  _rightCode?.length,
-                ),
-              ),
-            ],
+    return ClipRRect(
+      borderRadius: BorderRadius.circular(24),
+      child: BackdropFilter(
+        filter: ImageFilter.blur(sigmaX: 16, sigmaY: 16),
+        child: Container(
+          margin: const EdgeInsets.all(16),
+          padding: const EdgeInsets.fromLTRB(16, 14, 16, 14),
+          decoration: BoxDecoration(
+            color: Colors.black.withValues(alpha: 0.42),
+            borderRadius: BorderRadius.circular(24),
+            border: Border.all(color: Colors.white.withValues(alpha: 0.14)),
           ),
-          const SizedBox(height: 10),
-          Text(
-            _statusText(),
-            textAlign: TextAlign.center,
-            style: const TextStyle(
-              color: Colors.white70,
-              fontSize: 13.5,
-              height: 1.4,
-            ),
-          ),
-          const SizedBox(height: 10),
-          Row(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
             children: [
-              if (!_cameraStarted)
-                Expanded(
-                  child: FilledButton.icon(
-                    onPressed: _starting ? null : _startCamera,
-                    icon: _starting
-                        ? const SizedBox(
-                            width: 18,
-                            height: 18,
-                            child: CircularProgressIndicator(strokeWidth: 2),
-                          )
-                        : const Icon(Icons.photo_camera),
-                    label: Text(_starting ? '啟動中…' : '啟動相機'),
-                  ),
-                )
-              else ...[
-                if (_leftCode != null && _rightCode == null)
+              Row(
+                children: [
                   Expanded(
-                    child: OutlinedButton.icon(
-                      style: OutlinedButton.styleFrom(
-                        foregroundColor: Colors.white,
-                        side: const BorderSide(color: Colors.white38),
-                      ),
-                      onPressed: _openLeftOnly,
-                      icon: const Icon(Icons.info_outline, size: 18),
-                      label: const Text('僅用左碼'),
+                    child: _statusChip(
+                      '左碼 · 票頭',
+                      _leftCode != null,
+                      _leftCode?.length,
                     ),
                   ),
-                if (hasAny) ...[
                   const SizedBox(width: 10),
-                  OutlinedButton(
-                    style: OutlinedButton.styleFrom(
-                      foregroundColor: Colors.white,
-                      side: const BorderSide(color: Colors.white38),
+                  Expanded(
+                    child: _statusChip(
+                      '右碼 · 明細',
+                      _rightCode != null,
+                      _rightCode?.length,
                     ),
-                    onPressed: _resetBuffer,
-                    child: const Text('重置'),
                   ),
                 ],
+              ),
+              const SizedBox(height: 12),
+              Text(
+                _statusText(),
+                textAlign: TextAlign.center,
+                style: const TextStyle(
+                  color: Colors.white70,
+                  fontSize: 13,
+                  height: 1.45,
+                  letterSpacing: 0.2,
+                ),
+              ),
+              const SizedBox(height: 12),
+              // **進頁自動啟動相機**（PM 2026-11-30）——無啟動鈕；
+              // 啟動失敗由全螢幕錯誤區提供「重新啟動相機」。
+              Row(
+                children: [
+                  if (_cameraStarted && _leftCode != null && _rightCode == null)
+                    Expanded(
+                      child: OutlinedButton.icon(
+                        style: OutlinedButton.styleFrom(
+                          foregroundColor: Colors.white,
+                          minimumSize: const Size(0, 44),
+                          side: BorderSide(
+                            color: Colors.white.withValues(alpha: 0.3),
+                          ),
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(14),
+                          ),
+                        ),
+                        onPressed: _openLeftOnly,
+                        icon: const Icon(Icons.info_outline, size: 18),
+                        label: const Text('僅用左碼'),
+                      ),
+                    ),
+                  if (_cameraStarted && hasAny) ...[
+                    const SizedBox(width: 10),
+                    OutlinedButton(
+                      style: OutlinedButton.styleFrom(
+                        foregroundColor: Colors.white,
+                        minimumSize: const Size(0, 44),
+                        side: BorderSide(
+                          color: Colors.white.withValues(alpha: 0.3),
+                        ),
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(14),
+                        ),
+                      ),
+                      onPressed: _resetBuffer,
+                      child: const Text('重置'),
+                    ),
+                  ],
+                ],
+              ),
+              if (_cameraStarted) ...[
+                const SizedBox(height: 4),
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    TextButton.icon(
+                      onPressed: _importFromPhoto,
+                      icon: const Icon(Icons.photo_library, size: 16),
+                      label: const Text(
+                        '從圖片匯入',
+                        style: TextStyle(fontSize: 12.5),
+                      ),
+                      style: TextButton.styleFrom(
+                        foregroundColor: Colors.white54,
+                        visualDensity: VisualDensity.compact,
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    TextButton.icon(
+                      onPressed: _openManualEntry,
+                      icon: const Icon(Icons.edit_note, size: 16),
+                      label: const Text(
+                        '手動開一筆',
+                        style: TextStyle(fontSize: 12.5),
+                      ),
+                      style: TextButton.styleFrom(
+                        foregroundColor: Colors.white54,
+                        visualDensity: VisualDensity.compact,
+                      ),
+                    ),
+                  ],
+                ),
               ],
             ],
           ),
-          if (_cameraStarted) ...[
-            const SizedBox(height: 4),
-            Row(
-              mainAxisAlignment: MainAxisAlignment.center,
-              children: [
-                TextButton.icon(
-                  onPressed: _importFromPhoto,
-                  icon: const Icon(Icons.photo_library, size: 16),
-                  label: const Text('從圖片匯入', style: TextStyle(fontSize: 12.5)),
-                  style: TextButton.styleFrom(
-                    foregroundColor: Colors.white54,
-                    visualDensity: VisualDensity.compact,
-                  ),
-                ),
-                const SizedBox(width: 8),
-                TextButton.icon(
-                  onPressed: _openManualEntry,
-                  icon: const Icon(Icons.edit_note, size: 16),
-                  label: const Text('手動開一筆', style: TextStyle(fontSize: 12.5)),
-                  style: TextButton.styleFrom(
-                    foregroundColor: Colors.white54,
-                    visualDensity: VisualDensity.compact,
-                  ),
-                ),
-              ],
-            ),
-          ],
-        ],
+        ),
       ),
     );
   }
 
   Widget _statusChip(String label, bool found, int? length) {
-    final color = found ? const Color(0xFF4CAF50) : Colors.white24;
-    return Container(
-      padding: const EdgeInsets.symmetric(vertical: 8, horizontal: 12),
+    const accent = Color(0xFF34D399);
+    return AnimatedContainer(
+      duration: const Duration(milliseconds: 300),
+      curve: Curves.easeOutCubic,
+      padding: const EdgeInsets.symmetric(vertical: 10, horizontal: 12),
       decoration: BoxDecoration(
-        color: found ? const Color(0x334CAF50) : Colors.white10,
-        borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: color),
+        color: found
+            ? accent.withValues(alpha: 0.16)
+            : Colors.white.withValues(alpha: 0.06),
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(
+          color: found
+              ? accent.withValues(alpha: 0.8)
+              : Colors.white.withValues(alpha: 0.16),
+          width: 1.1,
+        ),
       ),
       child: Row(
         children: [
-          Icon(
-            found ? Icons.check_circle : Icons.radio_button_unchecked,
-            size: 18,
-            color: found ? const Color(0xFF4CAF50) : Colors.white38,
-          ),
+          found
+              ? const Icon(Icons.check_circle_rounded, size: 18, color: accent)
+              : AnimatedBuilder(
+                  animation: _lineController,
+                  builder: (_, _) => _waitingDot(_lineController.value),
+                ),
           const SizedBox(width: 8),
           Text(
             found ? '$label ✓' : label,
             style: TextStyle(
-              color: found ? Colors.white : Colors.white54,
+              color: found ? Colors.white : Colors.white60,
               fontWeight: FontWeight.w600,
-              fontSize: 13,
+              fontSize: 12.5,
+              letterSpacing: 0.2,
             ),
           ),
           const Spacer(),
-          if (length != null)
-            Text(
-              '$length碼',
+          AnimatedOpacity(
+            opacity: length != null ? 1 : 0,
+            duration: const Duration(milliseconds: 200),
+            child: Text(
+              '${length ?? 0} 碼',
               style: const TextStyle(color: Colors.white38, fontSize: 11),
             ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  /// 等待中的呼吸光點。
+  Widget _waitingDot(double t) {
+    final opacity = 0.35 + 0.55 * t;
+    return Container(
+      width: 9,
+      height: 9,
+      decoration: BoxDecoration(
+        shape: BoxShape.circle,
+        color: Colors.white.withValues(alpha: opacity),
+        boxShadow: [
+          BoxShadow(
+            color: Colors.white.withValues(alpha: opacity * 0.5),
+            blurRadius: 7,
+          ),
         ],
       ),
     );
@@ -602,7 +673,7 @@ class _InvoiceCameraScanPageState extends ConsumerState<InvoiceCameraScanPage>
 
   String _statusText() {
     if (!_cameraStarted) {
-      return _startError ?? '點擊「啟動相機」開始掃描（HTTPS 環境必備）';
+      return _startError ?? '正在啟動相機…\n首次使用請允許相機權限（HTTPS 環境必備）';
     }
     if (_leftCode != null && _rightCode == null) {
       return '已讀到左碼，請將右側（** 開頭）QR Code 也對準右框\n或點「僅用左碼」先查看基本資訊';
