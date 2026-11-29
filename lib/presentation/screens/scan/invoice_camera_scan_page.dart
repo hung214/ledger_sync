@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -41,6 +43,10 @@ class _InvoiceCameraScanPageState extends ConsumerState<InvoiceCameraScanPage>
   /// 不重複入單；「重置」鈕可清除）。
   final Set<String> _seenCodes = {};
 
+  /// web 偵測訂閱（相機顯示自管——不用 MobileScanner widget，故直接
+  /// 聽 controller 條碼流；native 走 widget onDetect，不重複訂閱）。
+  StreamSubscription<BarcodeCapture>? _barcodesSub;
+
   /// 已透過使用者手勢啟動相機。
   bool _cameraStarted = false;
   bool _starting = false;
@@ -64,11 +70,15 @@ class _InvoiceCameraScanPageState extends ConsumerState<InvoiceCameraScanPage>
       formats: const [BarcodeFormat.qrCode],
       cameraResolution: const Size(1920, 1080),
     );
+    if (kIsWeb) {
+      _barcodesSub = _controller.barcodes.listen(_onDetect);
+    }
   }
 
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
+    _barcodesSub?.cancel();
     _lineController.dispose();
     _controller.dispose();
     super.dispose();
@@ -309,14 +319,24 @@ class _InvoiceCameraScanPageState extends ConsumerState<InvoiceCameraScanPage>
       body: Stack(
         fit: StackFit.expand,
         children: [
-          MobileScanner(
-            controller: _controller,
-            onDetect: _onDetect,
-            fit: BoxFit.cover,
-            placeholderBuilder: (_) => _buildPlaceholder(),
-            errorBuilder: (context, error) =>
-                _buildError(context, _describeError(error)),
-          ),
+          // 相機預覽分流（PM 2026-11-30「顯示改舊的＋左右貼邊」）：
+          // - **web**：平台視圖滿版直出——mobile_scanner 的 video 元素自帶
+          //   `object-fit:cover; 100%×100%`，由瀏覽器原生縮放＝貼邊滿版。
+          //   舊管線即此法（穩定）；MobileScanner 內建預覽以
+          //   `SizedBox(1920×1080)＋FittedBox` transform 縮放平台視圖，
+          //   WebKit 在路由返回後 transform 漂移＝預覽跳動縮小。
+          // - **native**：MobileScanner 內建預覽（BoxFit.cover）。
+          if (kIsWeb)
+            Positioned.fill(child: _buildWebCameraArea())
+          else
+            MobileScanner(
+              controller: _controller,
+              onDetect: _onDetect,
+              fit: BoxFit.cover,
+              placeholderBuilder: (_) => _buildPlaceholder(),
+              errorBuilder: (context, error) =>
+                  _buildError(context, _describeError(error)),
+            ),
           // 取景框動畫
           AnimatedBuilder(
             animation: _lineController,
@@ -369,6 +389,14 @@ class _InvoiceCameraScanPageState extends ConsumerState<InvoiceCameraScanPage>
         ],
       ),
     );
+  }
+
+  /// web 相機區域：未啟動＝placeholder；啟動失敗＝錯誤（含重啟）；
+  /// 已啟動＝**平台視圖滿版直出**（CSS object-fit:cover 原生貼邊滿版）。
+  Widget _buildWebCameraArea() {
+    if (_startError != null) return _buildError(context, _startError!);
+    if (!_cameraStarted) return _buildPlaceholder();
+    return SizedBox.expand(child: _controller.buildCameraView());
   }
 
   Widget _buildPlaceholder() {
