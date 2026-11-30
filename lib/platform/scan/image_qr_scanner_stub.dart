@@ -2,18 +2,8 @@
 /// （`MobileScannerPlatform.analyzeImage`——Vision/ML Kit）。
 library;
 
-import 'dart:typed_data';
+import 'image_qr_scanner_types.dart';
 
-class PickedInvoiceImage {
-  const PickedInvoiceImage({
-    required this.bytes,
-    required this.qrValues,
-    required this.jpegBytes,
-  });
-
-  final Uint8List bytes;
-  final List<String> qrValues;
-  final Uint8List? jpegBytes;
-}
-
-Future<PickedInvoiceImage?> pickAndDecodeInvoiceImage() async => null;
+Future<PickedInvoiceImage?> pickAndDecodeInvoiceImage({
+  ImagePickSource source = ImagePickSource.gallery,
+}) async => null;

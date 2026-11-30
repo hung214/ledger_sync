@@ -15,30 +15,13 @@ import 'dart:typed_data';
 
 import 'package:web/web.dart' as web;
 
+import 'image_qr_scanner_types.dart';
+
 /// 與 mobile_scanner web 實作相同版本的 zxing-wasm IIFE build。
 const String _zxingScriptUrl =
     'https://cdn.jsdelivr.net/npm/zxing-wasm@3.1.6/dist/iife/reader/index.js';
 
 const String _zxingScriptId = 'invoice-qr-zxing-wasm-image';
-
-/// 解碼後的圖片與 QR 值清單。
-class PickedInvoiceImage {
-  const PickedInvoiceImage({
-    required this.bytes,
-    required this.qrValues,
-    required this.jpegBytes,
-  });
-
-  /// 原圖位元組（HEIC/JPEG——**勿直接用於 Image.memory**：iPhone 的 HEIC
-  /// 在 Redmi/Chrome 無解碼器＝確認清單建構期炸掉當機，PM 2026-11-30）。
-  final Uint8List bytes;
-
-  /// 圖片中所有 QR Code 的原始字串。
-  final List<String> qrValues;
-
-  /// canvas 重編碼之 JPEG（1800px 內——**全平台可渲染**，附件/photoBytes 用）。
-  final Uint8List? jpegBytes;
-}
 
 @JS('ZXingWASM')
 external _ZxingModule get _zxingModule;
@@ -81,11 +64,15 @@ extension type _NativeBarcode._(JSObject _) implements JSObject {
   external String get rawValue;
 }
 
-/// 開啟相簿選擇器並解碼圖片中的 QR Code。
+/// 開啟相簿選擇器或相機拍照，並解碼圖片中的 QR Code。
 ///
-/// 使用者取消選擇時回傳 null；未偵測到任何 QR Code 時回傳空清單。
-Future<PickedInvoiceImage?> pickAndDecodeInvoiceImage() async {
-  final bytes = await _pickImageBytes();
+/// [source] 為 [ImagePickSource.camera] 時以 `capture="environment"`
+/// 直接開啟後置鏡頭拍照。使用者取消時回傳 null；
+/// 未偵測到任何 QR Code 時回傳空清單。
+Future<PickedInvoiceImage?> pickAndDecodeInvoiceImage({
+  ImagePickSource source = ImagePickSource.gallery,
+}) async {
+  final bytes = await _pickImageBytes(source);
   if (bytes == null) return null;
   final canvas = await _drawScaledCanvas(bytes);
   final values = await decodeQrCodesFromCanvas(canvas);
@@ -121,10 +108,15 @@ Uint8List? _canvasToJpegBytes(web.HTMLCanvasElement canvas) {
 
 // ── 檔案選擇 ───────────────────────────────────────────────────────────
 
-Future<Uint8List?> _pickImageBytes() {
+Future<Uint8List?> _pickImageBytes(ImagePickSource source) {
   final input = web.HTMLInputElement()
     ..type = 'file'
     ..accept = 'image/*';
+  // 拍照辨識（PM 2026-11-30）：capture=environment 直接開系統後置鏡頭
+  // 拍一張（非即時掃描）——iOS/Android 皆走系統相機 UI（品質穩定）。
+  if (source == ImagePickSource.camera) {
+    input.setAttribute('capture', 'environment');
+  }
 
   final completer = Completer<Uint8List?>();
 

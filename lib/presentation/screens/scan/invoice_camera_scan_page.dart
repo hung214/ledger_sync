@@ -304,14 +304,14 @@ class _InvoiceCameraScanPageState extends ConsumerState<InvoiceCameraScanPage>
     _submitDraft(draft);
   }
 
-  /// 從相簿掃描（PM camara_QR bd2d8fe——web=zxing-wasm/BarcodeDetector
+  /// 從照片掃描（PM camara_QR 244c742——直接拍照（系統後置鏡頭）或相簿
   /// 服務，Safari 原生解 HEIC；native=Vision/ML Kit 引擎管線）。
   ///
   /// **先暫停相機**（PM 2026-11-30）：Android web——controller.stop()＝僅停
   /// 偵測訂閱（軌道未停）→照片解碼（WASM）獨佔 CPU＝紅米不卡；iPhone——
   /// Safari 停/重取不穩（pwaCmara 教訓）維持續播。確認清單**退出或存檔後**
   /// 才 restart 回到待掃描。
-  Future<void> _importFromPhoto() async {
+  Future<void> _importFromPhoto(ImagePickSource source) async {
     if (_handling) return;
     final pauseCamera =
         kIsWeb &&
@@ -322,7 +322,7 @@ class _InvoiceCameraScanPageState extends ConsumerState<InvoiceCameraScanPage>
       _handling = true;
       ScannedItem? item;
       if (kIsWeb) {
-        final picked = await pickAndDecodeInvoiceImage();
+        final picked = await pickAndDecodeInvoiceImage(source: source);
         if (picked == null || !mounted) return; // 取消選擇
         final (left, right) = InvoiceParser.pickLeftRight(picked.qrValues);
         if (left == null && right == null) {
@@ -502,7 +502,21 @@ class _InvoiceCameraScanPageState extends ConsumerState<InvoiceCameraScanPage>
                       ),
                     const SizedBox(width: 10),
                     IconButton(
-                      tooltip: '從相簿掃描',
+                      tooltip: '直接拍照辨識',
+                      style: IconButton.styleFrom(
+                        backgroundColor: Colors.white.withValues(alpha: 0.12),
+                        foregroundColor: Colors.white,
+                        minimumSize: const Size(48, 48),
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(14),
+                        ),
+                      ),
+                      icon: const Icon(Icons.photo_camera_rounded),
+                      onPressed: () => _importFromPhoto(ImagePickSource.camera),
+                    ),
+                    const SizedBox(width: 8),
+                    IconButton(
+                      tooltip: '從相簿選擇照片',
                       style: IconButton.styleFrom(
                         backgroundColor: Colors.white.withValues(alpha: 0.12),
                         foregroundColor: Colors.white,
@@ -512,7 +526,8 @@ class _InvoiceCameraScanPageState extends ConsumerState<InvoiceCameraScanPage>
                         ),
                       ),
                       icon: const Icon(Icons.photo_library_rounded),
-                      onPressed: _importFromPhoto,
+                      onPressed: () =>
+                          _importFromPhoto(ImagePickSource.gallery),
                     ),
                   ],
                 ),
@@ -572,7 +587,7 @@ class _InvoiceCameraScanPageState extends ConsumerState<InvoiceCameraScanPage>
             icon: const Icon(Icons.photo_library, size: 18),
             label: const Text('從圖片匯入'),
             style: TextButton.styleFrom(foregroundColor: Colors.white70),
-            onPressed: _importFromPhoto,
+            onPressed: () => _importFromPhoto(ImagePickSource.gallery),
           ),
         ],
       ),
@@ -674,7 +689,8 @@ class _InvoiceCameraScanPageState extends ConsumerState<InvoiceCameraScanPage>
                   mainAxisAlignment: MainAxisAlignment.center,
                   children: [
                     TextButton.icon(
-                      onPressed: _importFromPhoto,
+                      onPressed: () =>
+                          _importFromPhoto(ImagePickSource.gallery),
                       icon: const Icon(Icons.photo_library, size: 16),
                       label: const Text(
                         '從圖片匯入',
