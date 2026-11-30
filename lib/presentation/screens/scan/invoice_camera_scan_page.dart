@@ -333,7 +333,8 @@ class _InvoiceCameraScanPageState extends ConsumerState<InvoiceCameraScanPage>
             .showSnackBar(const SnackBar(content: Text('解析失敗')));
         return;
       }
-      _submitDraft(draft, photoBytes: picked.bytes);
+      // photoBytes＝canvas 重編碼 JPEG（原圖 HEIC 在 Redmi/Chrome 無解碼器）。
+      _submitDraft(draft, photoBytes: picked.jpegBytes);
       return;
     }
     // native：既有引擎管線（Vision/ML Kit → zxing2 後備）。

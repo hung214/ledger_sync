@@ -7,6 +7,7 @@
 library;
 
 import 'dart:async';
+import 'dart:convert';
 import 'dart:js_interop';
 import 'dart:js_interop_unsafe';
 import 'dart:math' as math;
@@ -22,13 +23,21 @@ const String _zxingScriptId = 'invoice-qr-zxing-wasm-image';
 
 /// 解碼後的圖片與 QR 值清單。
 class PickedInvoiceImage {
-  const PickedInvoiceImage({required this.bytes, required this.qrValues});
+  const PickedInvoiceImage({
+    required this.bytes,
+    required this.qrValues,
+    required this.jpegBytes,
+  });
 
-  /// 原圖位元組（供 UI 預覽）。
+  /// 原圖位元組（HEIC/JPEG——**勿直接用於 Image.memory**：iPhone 的 HEIC
+  /// 在 Redmi/Chrome 無解碼器＝確認清單建構期炸掉當機，PM 2026-11-30）。
   final Uint8List bytes;
 
   /// 圖片中所有 QR Code 的原始字串。
   final List<String> qrValues;
+
+  /// canvas 重編碼之 JPEG（1800px 內——**全平台可渲染**，附件/photoBytes 用）。
+  final Uint8List? jpegBytes;
 }
 
 @JS('ZXingWASM')
@@ -78,18 +87,35 @@ extension type _NativeBarcode._(JSObject _) implements JSObject {
 Future<PickedInvoiceImage?> pickAndDecodeInvoiceImage() async {
   final bytes = await _pickImageBytes();
   if (bytes == null) return null;
-  final values = await decodeQrCodes(bytes);
-  return PickedInvoiceImage(bytes: bytes, qrValues: values);
+  final canvas = await _drawScaledCanvas(bytes);
+  final values = await decodeQrCodesFromCanvas(canvas);
+  return PickedInvoiceImage(
+    bytes: bytes,
+    qrValues: values,
+    jpegBytes: _canvasToJpegBytes(canvas),
+  );
 }
 
 /// 解碼指定圖片位元組中的所有 QR Code。
-Future<List<String>> decodeQrCodes(Uint8List bytes) async {
-  final canvas = await _drawScaledCanvas(bytes);
+Future<List<String>> decodeQrCodesFromCanvas(
+  web.HTMLCanvasElement canvas,
+) async {
   try {
     return await _decodeWithZxing(canvas);
   } catch (_) {
     // zxing-wasm 載入失敗（如離線）時，退回原生 API。
     return _decodeWithNativeBarcodeDetector(canvas);
+  }
+}
+
+/// canvas → JPEG 位元組（toDataURL 同步編碼——1800px 內，全平台可渲染）。
+Uint8List? _canvasToJpegBytes(web.HTMLCanvasElement canvas) {
+  try {
+    final dataUrl = canvas.toDataUrl('image/jpeg', 0.8);
+    final b64 = dataUrl.split(',').last;
+    return base64Decode(b64);
+  } catch (_) {
+    return null;
   }
 }
 
