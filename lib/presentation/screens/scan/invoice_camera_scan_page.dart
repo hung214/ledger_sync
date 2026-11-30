@@ -112,7 +112,10 @@ class _InvoiceCameraScanPageState extends ConsumerState<InvoiceCameraScanPage>
         // **僅在背景停軌後重啟**——暫態（檔案選擇器/系統對話框＝
         // inactive）期間相機持續播放，返回不動作（iOS 停軌後重取不穩
         // ＝pwaCmara 教訓；PM 2026-11-30「從圖片匯入回來鏡頭不動」）。
-        if (!_cameraStarted) _startCamera();
+        // **相簿/拍照流程進行中（_handling）不搶啟動**——系統相機返回
+        // 觸發 resumed，與流程自身的恢復（finally）雙重啟動＝競態
+        // （PM 2026-11-30「拍照後回掃描頁無法掃描」）。
+        if (!_cameraStarted && !_handling) _startCamera();
       case AppLifecycleState.inactive:
         // **暫態不停**：iOS 檔案選擇器/系統 UI＝inactive——相機必須續播。
         break;
@@ -360,7 +363,13 @@ class _InvoiceCameraScanPageState extends ConsumerState<InvoiceCameraScanPage>
       notifier.add(item);
       await _openReview(item);
     } finally {
-      if (pauseCamera) await _resumeCameraAfterPhoto();
+      if (pauseCamera) {
+        await _resumeCameraAfterPhoto();
+      } else if (kIsWeb && !_cameraStarted && mounted) {
+        // iPhone：系統相機開啟＝真背景（hidden/paused）→本頁已停軌；
+        // 返回後此處重啟（resumed 因 _handling 跳過——由本流程接手）。
+        await _startCamera();
+      }
       if (_handling && mounted) setState(() => _handling = false);
     }
   }
