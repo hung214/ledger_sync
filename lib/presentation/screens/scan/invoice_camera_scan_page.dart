@@ -1,7 +1,7 @@
 import 'dart:async';
 import 'dart:ui' show ImageFilter;
 
-import 'package:flutter/foundation.dart' show kIsWeb;
+import 'package:flutter/foundation.dart' show defaultTargetPlatform, kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -306,51 +306,79 @@ class _InvoiceCameraScanPageState extends ConsumerState<InvoiceCameraScanPage>
 
   /// 從相簿掃描（PM camara_QR bd2d8fe——web=zxing-wasm/BarcodeDetector
   /// 服務，Safari 原生解 HEIC；native=Vision/ML Kit 引擎管線）。
+  ///
+  /// **先暫停相機**（PM 2026-11-30）：Android web——controller.stop()＝僅停
+  /// 偵測訂閱（軌道未停）→照片解碼（WASM）獨佔 CPU＝紅米不卡；iPhone——
+  /// Safari 停/重取不穩（pwaCmara 教訓）維持續播。確認清單**退出或存檔後**
+  /// 才 restart 回到待掃描。
   Future<void> _importFromPhoto() async {
     if (_handling) return;
-    if (kIsWeb) {
-      final picked = await pickAndDecodeInvoiceImage();
-      if (picked == null || !mounted) return; // 取消選擇
-      final (left, right) = InvoiceParser.pickLeftRight(picked.qrValues);
-      if (left == null && right == null) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('照片中未偵測到 QR Code，請拍攝含左右兩碼的清晰照片')),
-        );
-        return;
-      }
-      if (left == null) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('只讀到右碼（明細），請拍攝包含左碼（票頭）的照片')),
-        );
-        return;
-      }
+    final pauseCamera =
+        kIsWeb &&
+        defaultTargetPlatform == TargetPlatform.android &&
+        _cameraStarted;
+    if (pauseCamera) await _controller.stop();
+    try {
       _handling = true;
-      final draft = InvoiceDraftMapper.fromCodes(left, right);
-      if (draft == null) {
-        _handling = false;
-        if (!mounted) return;
-        ScaffoldMessenger.of(context)
-            .showSnackBar(const SnackBar(content: Text('解析失敗')));
-        return;
+      ScannedItem? item;
+      if (kIsWeb) {
+        final picked = await pickAndDecodeInvoiceImage();
+        if (picked == null || !mounted) return; // 取消選擇
+        final (left, right) = InvoiceParser.pickLeftRight(picked.qrValues);
+        if (left == null && right == null) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(content: Text('照片中未偵測到 QR Code，請拍攝含左右兩碼的清晰照片')),
+          );
+          return;
+        }
+        if (left == null) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(content: Text('只讀到右碼（明細），請拍攝包含左碼（票頭）的照片')),
+          );
+          return;
+        }
+        final draft = InvoiceDraftMapper.fromCodes(left, right);
+        if (draft == null) {
+          if (!mounted) return;
+          ScaffoldMessenger.of(context)
+              .showSnackBar(const SnackBar(content: Text('解析失敗')));
+          return;
+        }
+        // photoBytes＝canvas 重編碼 JPEG（原圖 HEIC 在 Redmi/Chrome 無解碼器）。
+        item = ScannedItem(draft: draft, photoBytes: picked.jpegBytes);
+      } else {
+        item = await ref.read(importPipelineProvider)();
+        if (item == null || !mounted) return; // 使用者取消
       }
-      // photoBytes＝canvas 重編碼 JPEG（原圖 HEIC 在 Redmi/Chrome 無解碼器）。
-      _submitDraft(draft, photoBytes: picked.jpegBytes);
-      return;
+      // 直推確認清單（不經 listen——本流程需 await 對話框關閉後才恢復相機）。
+      final notifier = ref.read(scanDraftsProvider.notifier);
+      notifier.reset();
+      notifier.add(item);
+      await _openReview(item);
+    } finally {
+      if (pauseCamera) await _resumeCameraAfterPhoto();
+      if (_handling && mounted) setState(() => _handling = false);
     }
-    // native：既有引擎管線（Vision/ML Kit → zxing2 後備）。
-    _handling = true;
-    final item = await ref.read(importPipelineProvider)();
-    if (!mounted) return;
-    if (item == null) {
-      setState(() => _handling = false); // 使用者取消
-      return;
-    }
-    _submitDraft(item.draft, photoBytes: item.photoBytes);
   }
 
-  /// 推入確認清單：掃描暫停（_handling），返回後重置 latch 續掃。
-  ///
-  /// 已入單條碼留在 [_seenCodes]——同張發票還在畫面中不會重複 latch。
+  /// 相簿流程後重啟偵測（Android web——stop/start 同套重試＋預覽穩定）。
+  Future<void> _resumeCameraAfterPhoto() async {
+    for (var attempt = 0; attempt < 3; attempt++) {
+      try {
+        await _controller.start();
+        unawaited(stabilizeCameraPreview());
+        return;
+      } on MobileScannerException {
+        await Future<void>.delayed(const Duration(milliseconds: 800));
+      } catch (_) {
+        await Future<void>.delayed(const Duration(milliseconds: 800));
+      }
+    }
+    if (mounted) {
+      setState(() => _startError = '相機重啟失敗，請按重新啟動');
+    }
+  }
+
   /// 推入確認清單：**全螢幕 Dialog**（PM camara_QR dcdb5d4——opaque
   /// route 的轉場平移會變換相機平台視圖，Safari 保留舊排版＝預覽尺寸
   /// 錯亂；Dialog 不變換底層頁面＝從根源避免）。返回後穩定預覽＋重置。
