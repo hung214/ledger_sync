@@ -90,6 +90,13 @@ class _InvoiceCameraScanPageState extends ConsumerState<InvoiceCameraScanPage>
       formats: const [BarcodeFormat.qrCode],
       cameraResolution: const Size(1920, 1080),
     );
+    // **web 相機顯示自管**（平台視圖滿版直出——無 MobileScanner widget），
+    // controller 須自行 attach：start() 會等 widget attach 500ms，逾時拋
+    // controllerNotAttached（PM 2026-11-30「相機啟動失敗：not been
+    // attached」即此——之前 minified 錯誤同源）。attach() 冪等；native
+    // 端 widget initState 之 attach 為 no-op。
+    // ignore: invalid_use_of_internal_member -- attach 為 headless 使用唯一途徑
+    _controller.attach();
     if (kIsWeb) {
       _barcodesSub = _controller.barcodes.listen(_onDetect);
     }
