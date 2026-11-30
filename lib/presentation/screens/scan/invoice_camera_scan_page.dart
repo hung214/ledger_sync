@@ -66,6 +66,10 @@ class _InvoiceCameraScanPageState extends ConsumerState<InvoiceCameraScanPage>
   /// 補光燈狀態（web＝applyConstraints 結果；native＝本地鏡像）。
   bool _torchOn = false;
 
+  /// 進確認清單前的補光狀態（返回恢復用——PM 2026-11-30：確認清單期間
+  /// 關燈，回到掃描頁依先前狀態重新開啟）。
+  bool _torchWasOn = false;
+
   @override
   void initState() {
     super.initState();
@@ -138,6 +142,8 @@ class _InvoiceCameraScanPageState extends ConsumerState<InvoiceCameraScanPage>
       _startAttempts = 0;
       // iOS Safari：等 video 拿到尺寸並強制重算版面，避免預覽尺寸錯亂。
       unawaited(stabilizeCameraPreview());
+      // 重啟後新 video track 補光＝關——鏡像為開則重開（狀態同步）。
+      if (_torchOn) unawaited(_setTorch(true));
       _lineController.repeat(reverse: true);
     } on MobileScannerException catch (error) {
       _handleStartFailure(error);
@@ -374,6 +380,18 @@ class _InvoiceCameraScanPageState extends ConsumerState<InvoiceCameraScanPage>
     }
   }
 
+  /// 補光燈統一設定（web＝applyConstraints；native＝controller toggle）。
+  /// 失敗（不支援/未啟動）＝鏡像不動。
+  Future<void> _setTorch(bool on) async {
+    if (kIsWeb) {
+      final ok = await toggleWebTorch(on: on);
+      if (ok && mounted) setState(() => _torchOn = on);
+    } else {
+      await _controller.toggleTorch();
+      if (mounted) setState(() => _torchOn = on);
+    }
+  }
+
   /// 相簿流程後重啟偵測（Android web——stop/start 同套重試＋預覽穩定）。
   Future<void> _resumeCameraAfterPhoto() async {
     for (var attempt = 0; attempt < 3; attempt++) {
@@ -397,6 +415,11 @@ class _InvoiceCameraScanPageState extends ConsumerState<InvoiceCameraScanPage>
   /// 錯亂；Dialog 不變換底層頁面＝從根源避免）。返回後穩定預覽＋重置。
   Future<void> _openReview(ScannedItem item) async {
     _handling = true;
+    // 補光燈（PM 2026-11-30）：確認清單期間**關燈**；返回後依先前狀態
+    // **重新開啟**（先前按鈕失效＝restart 後新 track 補光已關但鏡像過期
+    // ——統一走 _setTorch 後狀態一致）。
+    _torchWasOn = _torchOn;
+    if (_torchOn) await _setTorch(false);
     await showGeneralDialog<void>(
       context: context,
       barrierDismissible: false,
@@ -419,6 +442,8 @@ class _InvoiceCameraScanPageState extends ConsumerState<InvoiceCameraScanPage>
       },
     );
     if (!mounted) return;
+    // 返回掃描頁：依進場前狀態恢復補光（預覽穩定照舊）。
+    if (_torchWasOn && !_torchOn) unawaited(_setTorch(true));
     // 保險起見：若 Safari 曾暫停影片或版面有殘留狀態，穩定一次。
     unawaited(stabilizeCameraPreview());
     ref.read(scanDraftsProvider.notifier).reset();
@@ -511,15 +536,7 @@ class _InvoiceCameraScanPageState extends ConsumerState<InvoiceCameraScanPage>
                         foregroundColor: _torchOn ? Colors.amber : Colors.white,
                       ),
                       icon: Icon(_torchOn ? Icons.flash_on : Icons.flash_off),
-                      onPressed: () async {
-                        if (kIsWeb) {
-                          final ok = await toggleWebTorch(on: !_torchOn);
-                          if (ok && mounted) setState(() => _torchOn = ok);
-                        } else {
-                          await _controller.toggleTorch();
-                          if (mounted) setState(() => _torchOn = !_torchOn);
-                        }
-                      },
+                      onPressed: () => unawaited(_setTorch(!_torchOn)),
                     ),
                   ],
                 ),
