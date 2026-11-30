@@ -11,8 +11,7 @@ import '../../../application/scan/invoice_draft_mapper.dart';
 import '../../../application/scan/scan_state.dart';
 import '../../../domain/entities/transaction_draft.dart';
 import '../../../platform/scan/scan_haptics.dart';
-import '../../../platform/scan/web_camera_shared_view.dart';
-import '../../../platform/scan/web_video_style_assert.dart';
+import '../../../platform/scan/preview_stabilizer.dart';
 import 'review_page.dart';
 import 'scan_overlay.dart';
 
@@ -61,18 +60,6 @@ class _InvoiceCameraScanPageState extends ConsumerState<InvoiceCameraScanPage>
   /// 啟動重試次數（暫態失敗——前一個相機 session 釋放競態＝裝置忙碌）。
   int _startAttempts = 0;
 
-  /// **預覽樣式看門狗**（web；舊管線 T87 慣例——路由往返平台視圖重掛＝
-  /// `<video>` 內聯樣式漂移（object-fit:cover 掉回 contain）＝畫面變小
-  /// ＋左右黑邊；每秒重斷言，任何路徑掉樣式 1 秒內自癒）。
-  Timer? _cssWatchdog;
-
-  /// 相機開機世代（重啟遞增——共享 slot 以 key 重掛命中新 `<video>`）。
-  int _cameraGeneration = 0;
-
-  /// 共享 slot 收養就緒（相機啟動後下一 frame 才掛——mobile_scanner 的
-  /// `<video>` 已確定進 DOM，工廠查詢必中）。
-  bool _sharedViewArmed = false;
-
   @override
   void initState() {
     super.initState();
@@ -100,27 +87,11 @@ class _InvoiceCameraScanPageState extends ConsumerState<InvoiceCameraScanPage>
       formats: const [BarcodeFormat.qrCode],
       cameraResolution: const Size(1920, 1080),
     );
-    // attach 冪等（web 端共享 slot 架構下 MobileScanner widget 恆掛＝
-    // widget initState 已 attach；此處為防時序之保險，no-op）。
-    // ignore: invalid_use_of_internal_member -- attach 冪等保險
-    _controller.attach();
-    if (kIsWeb) {
-      _cssWatchdog = Timer.periodic(const Duration(seconds: 1), (_) {
-        if (!_cameraStarted) return;
-        if (!_sharedViewArmed) {
-          // 收養落空自癒（工廠查詢未命中時 1 秒內重試）。
-          setState(() => _sharedViewArmed = true);
-          return;
-        }
-        assertFullBleedVideoStyles();
-      });
-    }
   }
 
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
-    _cssWatchdog?.cancel();
     _lineController.dispose();
     _pulseController.dispose();
     _controller.dispose();
@@ -152,16 +123,8 @@ class _InvoiceCameraScanPageState extends ConsumerState<InvoiceCameraScanPage>
       await _controller.start();
       _cameraStarted = true;
       _startAttempts = 0;
-      _cameraGeneration += 1;
-      // 收養時序：先讓 mobile_scanner 平台視圖掛載（video 進 DOM），
-      // 下一 frame 再疊共享 slot 收養（工廠查詢必中元素）。
-      if (kIsWeb) {
-        _sharedViewArmed = false;
-        WidgetsBinding.instance.addPostFrameCallback((_) {
-          if (!mounted) return;
-          setState(() => _sharedViewArmed = true);
-        });
-      }
+      // iOS Safari：等 video 拿到尺寸並強制重算版面，避免預覽尺寸錯亂。
+      unawaited(stabilizeCameraPreview());
       _lineController.repeat(reverse: true);
     } on MobileScannerException catch (error) {
       _handleStartFailure(error);
@@ -362,15 +325,36 @@ class _InvoiceCameraScanPageState extends ConsumerState<InvoiceCameraScanPage>
   /// 推入確認清單：掃描暫停（_handling），返回後重置 latch 續掃。
   ///
   /// 已入單條碼留在 [_seenCodes]——同張發票還在畫面中不會重複 latch。
+  /// 推入確認清單：**全螢幕 Dialog**（PM camara_QR dcdb5d4——opaque
+  /// route 的轉場平移會變換相機平台視圖，Safari 保留舊排版＝預覽尺寸
+  /// 錯亂；Dialog 不變換底層頁面＝從根源避免）。返回後穩定預覽＋重置。
   Future<void> _openReview(ScannedItem item) async {
     _handling = true;
-    await Navigator.of(
-      context,
-    ).push(MaterialPageRoute<void>(builder: (_) => ReviewPage(items: [item])));
+    await showGeneralDialog<void>(
+      context: context,
+      barrierDismissible: false,
+      barrierLabel: '確認清單',
+      barrierColor: Colors.black.withValues(alpha: 0.92),
+      transitionDuration: const Duration(milliseconds: 260),
+      pageBuilder: (dialogContext, _, _) => ReviewPage(items: [item]),
+      transitionBuilder: (dialogContext, animation, _, child) {
+        final curve = CurvedAnimation(
+          parent: animation,
+          curve: Curves.easeOutCubic,
+        );
+        return FadeTransition(
+          opacity: curve,
+          child: ScaleTransition(
+            scale: Tween<double>(begin: 0.97, end: 1).animate(curve),
+            child: child,
+          ),
+        );
+      },
+    );
     if (!mounted) return;
+    // 保險起見：若 Safari 曾暫停影片或版面有殘留狀態，穩定一次。
+    unawaited(stabilizeCameraPreview());
     ref.read(scanDraftsProvider.notifier).reset();
-    // 返回即重斷言預覽樣式（路由往返漂移即時自癒，不等看門狗 1 秒）。
-    assertFullBleedVideoStyles();
     setState(() {
       _leftCode = null;
       _rightCode = null;
@@ -401,14 +385,11 @@ class _InvoiceCameraScanPageState extends ConsumerState<InvoiceCameraScanPage>
       body: Stack(
         fit: StackFit.expand,
         children: [
-          // 相機預覽（**兩層架構**——舊管線穩定性移植，PM 2026-11-30）：
-          // ① MobileScanner widget 恆掛（全平台）——attach＋條碼偵測＋
-          //    `<video>` 元素來源；其預覽槽在 video 被 ② 收養後為空殼。
-          // ② web：**共享平台視圖**疊上——session 常數 viewType＋單例
-          //    `<video>` 元素（Flutter 將其搬入本 slot，串流跟著元素走）；
-          //    iOS WebKit 對 mobile_scanner 每次重掛的異動式平台視圖會
-          //    漂移（跳動縮小）——常數 slot 不漂移（舊管線 T87 架構）。
-          //    native：無②——MobileScanner 內建預覽（BoxFit.cover）。
+          // 相機預覽：MobileScanner widget（全平台同層）——
+          // iPhone 跳動根因＝opaque route 轉場平移平台視圖（Safari 保留
+          // 舊排版狀態）；修法＝確認清單改全螢幕 Dialog（不變換底層頁面，
+          // 從根源避免）＋啟動後/關閉後 stabilizeCameraPreview
+          // （camara_QR dcdb5d4）。
           MobileScanner(
             controller: _controller,
             onDetect: _onDetect,
@@ -417,15 +398,6 @@ class _InvoiceCameraScanPageState extends ConsumerState<InvoiceCameraScanPage>
             errorBuilder: (context, error) =>
                 _buildError(context, _describeError(error)),
           ),
-          if (kIsWeb && _cameraStarted && _sharedViewArmed)
-            Positioned.fill(
-              child: KeyedSubtree(
-                key: ValueKey('camera-slot-$_cameraGeneration'),
-                child: SizedBox.expand(
-                  child: HtmlElementView(viewType: ensureSharedCameraView()),
-                ),
-              ),
-            ),
           // 取景框動畫
           AnimatedBuilder(
             animation: Listenable.merge([_lineController, _pulseController]),
