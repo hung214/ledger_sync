@@ -35048,7 +35048,7 @@ a5=$.bdT()
 a6=A.v4(new A.bcE(),a5.$ti.c)
 a7=$.bjL()
 A.bth(new A.Np(new A.Iu(o,null),A.b([new A.mb(i,h),new A.mb(g,f),new A.mb(e,d),new A.mb(c,b),new A.mb(a,a0),new A.mb(a1,a2),new A.mb(a3,a4),new A.mb(a5,a6),new A.mb(a7,A.v4(B.Ne,a7.$ti.c))],t.AT),null))
-A.WW("web:app-started v=0.6.1-pwa.20261130o")
+A.WW("web:app-started v=0.6.1-pwa.20261130p")
 q=1
 s=5
 break
@@ -131220,7 +131220,7 @@ break
 case 1:return A.y(q,r)}})
 return A.z($async$GQ,r)},
 E(a){var s=this.gaP().aT($.Xs(),t.UT),r=A.bsk(B.aR),q=A.bsk(B.aK),p=this.a.d
-return A.bnj(q,p,this.w,r,s,"LedgerSync v0.6.1-pwa.20261130o")}}
+return A.bnj(q,p,this.w,r,s,"LedgerSync v0.6.1-pwa.20261130p")}}
 A.aPW.prototype={
 $1(a){var s=null
 return A.jh(A.b([A.cC(B.amk,B.atv,s,s,new A.aPU(a),s,s),A.dx(B.amf,B.atH,new A.aPV(a),s)],t.p),B.an3,B.asc,B.ao7)},
@@ -133565,7 +133565,7 @@ c=g?B.m:B.iA
 g=g?B.N:b
 s.push(A.ed(!1,new A.cS(k,k,k,k),!0,A.b4(b,A.aH(A.b([d,B.cs,A.u(h,b,b,b,b,b,new A.C(!0,c,b,b,b,b,13,g,b,b,b,b,b,b,b,b,b,b,b,b,b,b,b,b,b,b),b,b,b)],r),B.j,b,B.f,B.i,0,b),B.n,b,b,new A.b7(f,b,b,new A.cS(e,e,e,e),b,b,B.w),b,b,b,B.vz,B.ox,b,b,b),b,!0,b,b,b,b,new A.W("nav-"+h,m),b,b,b,b,b,new A.aVZ(l,this),b,b,b,b,b,b,b))}s.push(A.ed(!1,A.bn(10),!0,A.b4(b,B.adx,B.n,b,b,b,b,b,b,b,B.ox,b,b,b),b,!0,b,b,b,b,B.arm,b,b,b,b,b,new A.aW_(a0),b,b,b,b,b,b,b))
 s.push(B.b1)
-s.push(new A.aa(B.bx,A.u("v0.6.1-pwa.20261130o \xb7 \u672c\u5730\u512a\u5148\n"+(a.length!==0?"\u5df2\u9023\u7d50\uff1aGoogle Drive":"\u96f2\u7aef\u672a\u8a2d\u5b9a"),b,b,b,b,b,B.ak0,b,b,b),b))
+s.push(new A.aa(B.bx,A.u("v0.6.1-pwa.20261130p \xb7 \u672c\u5730\u512a\u5148\n"+(a.length!==0?"\u5df2\u9023\u7d50\uff1aGoogle Drive":"\u96f2\u7aef\u672a\u8a2d\u5b9a"),b,b,b,b,b,B.ak0,b,b,b),b))
 return A.b4(b,A.av(s,B.z,b,B.f,B.i),B.n,B.Qk,b,b,b,b,b,b,B.SO,b,b,190)}}
 A.aVZ.prototype={
 $0(){return this.b.r.$1(this.a.a)},
@@ -134051,7 +134051,7 @@ A.aCH.prototype={
 $1(a){return B.Rs},
 $S:750}
 A.aCR.prototype={
-$2(a,b){var s,r=this,q=null,p=new A.aa(B.SG,A.em(A.u("LedgerSync v0.6.1-pwa.20261130o",q,q,q,q,q,A.o(a).ok.Q,q,q,q),q,q),q)
+$2(a,b){var s,r=this,q=null,p=new A.aa(B.SG,A.em(A.u("LedgerSync v0.6.1-pwa.20261130p",q,q,q,q,q,A.o(a).ok.Q,q,q,q),q,q),q)
 if(!(b.b>=700)){s=A.O(r.a,t.l7)
 B.d.P(s,r.b)
 s.push(p)
