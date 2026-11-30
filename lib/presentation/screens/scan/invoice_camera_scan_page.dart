@@ -420,6 +420,7 @@ class _InvoiceCameraScanPageState extends ConsumerState<InvoiceCameraScanPage>
     // ——統一走 _setTorch 後狀態一致）。
     _torchWasOn = _torchOn;
     if (_torchOn) await _setTorch(false);
+    if (!mounted) return; // 關燈 await 後 context 使用前守衛
     await showGeneralDialog<void>(
       context: context,
       barrierDismissible: false,
