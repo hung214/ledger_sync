@@ -6,6 +6,8 @@
 /// 每 1 秒重斷言（舊管線看門狗節奏）＝任何路徑掉樣式 1 秒內自癒。
 library;
 
+import 'dart:js_interop';
+
 import 'package:web/web.dart' as web;
 
 /// 重斷言頁面上所有 `<video>` 之滿版樣式（100%×100%＋object-fit:cover）。
@@ -18,11 +20,16 @@ void assertFullBleedVideoStyles() {
     for (var i = 0; i < videos.length; i++) {
       final v = videos.item(i);
       if (v == null) continue;
-      (v as web.HTMLVideoElement).style
+      final video = v as web.HTMLVideoElement;
+      video.style
         ..width = '100%'
         ..height = '100%'
         ..setProperty('object-fit', 'cover')
         ..setProperty('object-position', 'center');
+      // 元素搬移（平台視圖重掛）後 iOS WebKit 可能暫停——自動續播。
+      if (video.paused) {
+        video.play().toDart.ignore();
+      }
     }
   } catch (_) {
     // DOM 不可用（測試/非預期）——靜默。

@@ -11,6 +11,7 @@ import '../../../application/scan/invoice_draft_mapper.dart';
 import '../../../application/scan/scan_state.dart';
 import '../../../domain/entities/transaction_draft.dart';
 import '../../../platform/scan/scan_haptics.dart';
+import '../../../platform/scan/web_camera_shared_view.dart';
 import '../../../platform/scan/web_video_style_assert.dart';
 import 'review_page.dart';
 import 'scan_overlay.dart';
@@ -68,6 +69,9 @@ class _InvoiceCameraScanPageState extends ConsumerState<InvoiceCameraScanPage>
   /// `<video>` 內聯樣式漂移（object-fit:cover 掉回 contain）＝畫面變小
   /// ＋左右黑邊；每秒重斷言，任何路徑掉樣式 1 秒內自癒）。
   Timer? _cssWatchdog;
+
+  /// 相機開機世代（重啟遞增——共享 slot 以 key 重掛命中新 `<video>`）。
+  int _cameraGeneration = 0;
 
   @override
   void initState() {
@@ -147,6 +151,7 @@ class _InvoiceCameraScanPageState extends ConsumerState<InvoiceCameraScanPage>
       await _controller.start();
       _cameraStarted = true;
       _startAttempts = 0;
+      _cameraGeneration += 1;
       _lineController.repeat(reverse: true);
     } on MobileScannerException catch (error) {
       _handleStartFailure(error);
@@ -466,11 +471,17 @@ class _InvoiceCameraScanPageState extends ConsumerState<InvoiceCameraScanPage>
   }
 
   /// web 相機區域：未啟動＝placeholder；啟動失敗＝錯誤（含重啟）；
-  /// 已啟動＝**平台視圖滿版直出**（CSS object-fit:cover 原生貼邊滿版）。
+  /// 已啟動＝**共享平台視圖滿版直出**（舊管線架構：session 單例元素＋
+  /// 常數 viewType——路由往返不再漂移；CSS object-fit:cover 原生貼邊）。
   Widget _buildWebCameraArea() {
     if (_startError != null) return _buildError(context, _startError!);
     if (!_cameraStarted) return _buildPlaceholder();
-    return SizedBox.expand(child: _controller.buildCameraView());
+    return KeyedSubtree(
+      key: ValueKey('camera-slot-$_cameraGeneration'),
+      child: SizedBox.expand(
+        child: HtmlElementView(viewType: ensureSharedCameraView()),
+      ),
+    );
   }
 
   Widget _buildPlaceholder() {
