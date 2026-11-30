@@ -17,10 +17,21 @@ class MonthlyStatsService {
   /// 本月收入合計（minor units）。
   int incomeMinorThisMonth() => _sumKind('income');
 
+  /// 指定月支出合計（minor units；總覽切月——PM 2026-11-30）。
+  int expenseMinorFor(int year, int month) =>
+      _sumKindFor('expense', year, month);
+
+  /// 指定月收入合計（minor units）。
+  int incomeMinorFor(int year, int month) => _sumKindFor('income', year, month);
+
   int _sumKind(String kind) {
     final now = Clock.now();
-    final start = DateTime(now.year, now.month).millisecondsSinceEpoch;
-    final end = DateTime(now.year, now.month + 1).millisecondsSinceEpoch;
+    return _sumKindFor(kind, now.year, now.month);
+  }
+
+  int _sumKindFor(String kind, int year, int month) {
+    final start = DateTime(year, month).millisecondsSinceEpoch;
+    final end = DateTime(year, month + 1).millisecondsSinceEpoch;
     return _db
         .transactionsBetween(start, end)
         .where((r) => r.kind == kind)
