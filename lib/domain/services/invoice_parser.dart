@@ -213,6 +213,26 @@ class InvoiceParser {
     return InvoiceParseResult.success(invoice);
   }
 
+  /// 從多個 QR Code 原始值中挑出（左碼, 右碼）（camara_QR bd2d8fe 移植）。
+  ///
+  /// 分類規則：以 `**` 開頭為右碼；長度 ≥ 77 碼為左碼（取最長者，
+  /// 明細通常越完整越好）。其餘值（例如一般網址 QR）忽略。
+  /// 回傳的兩個值皆可能為 null（未找到）。
+  static (String?, String?) pickLeftRight(List<String> values) {
+    String? left;
+    String? right;
+    for (final value in values) {
+      final text = value.trim();
+      if (text.isEmpty) continue;
+      if (text.startsWith('**')) {
+        right ??= text;
+      } else if (text.length >= headerLength) {
+        if (left == null || text.length > left.length) left = text;
+      }
+    }
+    return (left, right);
+  }
+
   /// 偵測右碼開頭是否重複了標頭欄位，回傳應跳過的欄位數（0 = 無）。
   ///
   /// 支援兩種形狀：

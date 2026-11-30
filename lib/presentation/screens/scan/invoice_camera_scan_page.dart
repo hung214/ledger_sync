@@ -8,9 +8,11 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:mobile_scanner/mobile_scanner.dart';
 
 import '../../../application/scan/invoice_draft_mapper.dart';
+import '../../../domain/services/invoice_parser.dart';
 import '../../../application/scan/scan_state.dart';
 import '../../../domain/entities/transaction_draft.dart';
 import '../../../platform/scan/scan_haptics.dart';
+import '../../../platform/scan/image_qr_scanner.dart';
 import '../../../platform/scan/preview_stabilizer.dart';
 import 'review_page.dart';
 import 'scan_overlay.dart';
@@ -277,11 +279,11 @@ class _InvoiceCameraScanPageState extends ConsumerState<InvoiceCameraScanPage>
   }
 
   /// 草稿送出（唯一入口）：解除解析鎖→清暫存→加入→listen 推入確認清單。
-  void _submitDraft(TransactionDraft draft) {
+  void _submitDraft(TransactionDraft draft, {Uint8List? photoBytes}) {
     setState(() => _handling = false); // 解析完成——交棒確認清單
     final notifier = ref.read(scanDraftsProvider.notifier);
     notifier.reset();
-    notifier.add(ScannedItem(draft: draft));
+    notifier.add(ScannedItem(draft: draft, photoBytes: photoBytes));
   }
 
   /// 僅用左碼（右碼未現／不想採明細）——票頭＋左碼內明細照樣入單。
@@ -303,9 +305,39 @@ class _InvoiceCameraScanPageState extends ConsumerState<InvoiceCameraScanPage>
     _submitDraft(draft);
   }
 
-  /// 從圖片匯入（PC／相機不可用路徑；檔案選擇→解 QR→確認清單）。
+  /// 從相簿掃描（PM camara_QR bd2d8fe——web=zxing-wasm/BarcodeDetector
+  /// 服務，Safari 原生解 HEIC；native=Vision/ML Kit 引擎管線）。
   Future<void> _importFromPhoto() async {
     if (_handling) return;
+    if (kIsWeb) {
+      final picked = await pickAndDecodeInvoiceImage();
+      if (picked == null || !mounted) return; // 取消選擇
+      final (left, right) = InvoiceParser.pickLeftRight(picked.qrValues);
+      if (left == null && right == null) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('照片中未偵測到 QR Code，請拍攝含左右兩碼的清晰照片')),
+        );
+        return;
+      }
+      if (left == null) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('只讀到右碼（明細），請拍攝包含左碼（票頭）的照片')),
+        );
+        return;
+      }
+      _handling = true;
+      final draft = InvoiceDraftMapper.fromCodes(left, right);
+      if (draft == null) {
+        _handling = false;
+        if (!mounted) return;
+        ScaffoldMessenger.of(context)
+            .showSnackBar(const SnackBar(content: Text('解析失敗')));
+        return;
+      }
+      _submitDraft(draft, photoBytes: picked.bytes);
+      return;
+    }
+    // native：既有引擎管線（Vision/ML Kit → zxing2 後備）。
     _handling = true;
     final item = await ref.read(importPipelineProvider)();
     if (!mounted) return;
@@ -313,7 +345,7 @@ class _InvoiceCameraScanPageState extends ConsumerState<InvoiceCameraScanPage>
       setState(() => _handling = false); // 使用者取消
       return;
     }
-    _submitDraft(item.draft);
+    _submitDraft(item.draft, photoBytes: item.photoBytes);
   }
 
   /// 推入確認清單：掃描暫停（_handling），返回後重置 latch 續掃。
@@ -436,6 +468,20 @@ class _InvoiceCameraScanPageState extends ConsumerState<InvoiceCameraScanPage>
                         icon: const Icon(Icons.flash_on),
                         onPressed: () => _controller.toggleTorch(),
                       ),
+                    const SizedBox(width: 10),
+                    IconButton(
+                      tooltip: '從相簿掃描',
+                      style: IconButton.styleFrom(
+                        backgroundColor: Colors.white.withValues(alpha: 0.12),
+                        foregroundColor: Colors.white,
+                        minimumSize: const Size(48, 48),
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(14),
+                        ),
+                      ),
+                      icon: const Icon(Icons.photo_library_rounded),
+                      onPressed: _importFromPhoto,
+                    ),
                   ],
                 ),
               ),

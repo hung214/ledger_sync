@@ -9,7 +9,6 @@ import 'package:image/image.dart' as img;
 import 'package:zxing2/qrcode.dart';
 
 import 'invoice_text_codec.dart';
-import 'web_image_barcode_detect.dart';
 
 import '../../application/scan/invoice_draft_mapper.dart';
 import '../../application/scan/scan_state.dart';
@@ -67,14 +66,8 @@ class ImageQrScanner {
     final file = await _pickFile();
     if (file == null) return null; // 使用者取消
     final bytes = await file.readAsBytes();
-    // ① web：瀏覽器 BarcodeDetector（**相機同款辨識環境**——PM 2026-11-30；
-    //    Safari 原生解 HEIC、編碼行為與相機一致、辨識力遠勝 zxing2）。
-    final webTexts = await detectImageBarcodes(bytes);
-    final webDraft = InvoiceDraftMapper.fromTexts(webTexts);
-    if (webDraft != null) {
-      return ScannedItem(draft: webDraft, photoBytes: bytes);
-    }
-    // ② 原生引擎（QR 左右碼）。
+    // 原生引擎（QR 左右碼；web 端相簿掃描由頁面端
+    // image_qr_scanner（zxing-wasm/BarcodeDetector）處理）。
     final engineTexts = await analyzeImageTexts(file.path);
     final engineDraft = InvoiceDraftMapper.fromTexts(engineTexts);
     if (engineDraft != null) {
