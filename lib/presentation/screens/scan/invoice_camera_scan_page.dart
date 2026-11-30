@@ -103,15 +103,19 @@ class _InvoiceCameraScanPageState extends ConsumerState<InvoiceCameraScanPage>
   // ── 相機生命週期管理（iOS PWA 黑畫面關鍵）────────────────────────────
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (!_cameraStarted) return;
     switch (state) {
       case AppLifecycleState.resumed:
-        _restartCamera();
+        // **僅在背景停軌後重啟**——暫態（檔案選擇器/系統對話框＝
+        // inactive）期間相機持續播放，返回不動作（iOS 停軌後重取不穩
+        // ＝pwaCmara 教訓；PM 2026-11-30「從圖片匯入回來鏡頭不動」）。
+        if (!_cameraStarted) _startCamera();
       case AppLifecycleState.inactive:
+        // **暫態不停**：iOS 檔案選擇器/系統 UI＝inactive——相機必須續播。
+        break;
       case AppLifecycleState.hidden:
       case AppLifecycleState.paused:
       case AppLifecycleState.detached:
-        _stopCamera();
+        _stopCamera(); // 真背景（切 App/鎖屏）——停軌釋放
     }
   }
 
@@ -162,11 +166,6 @@ class _InvoiceCameraScanPageState extends ConsumerState<InvoiceCameraScanPage>
     }
     _cameraStarted = false;
     _lineController.stop();
-  }
-
-  Future<void> _restartCamera() async {
-    await _stopCamera();
-    await _startCamera();
   }
 
   String _describeError(MobileScannerException error) {
@@ -420,6 +419,10 @@ class _InvoiceCameraScanPageState extends ConsumerState<InvoiceCameraScanPage>
             controller: _controller,
             onDetect: _onDetect,
             fit: BoxFit.cover,
+            // **關閉內建生命週期**：其 inactive→stop 會在 iOS 檔案選擇器
+            // （暫態 inactive）停掉相機，停軌後重取不穩（pwaCmara 教訓）
+            // ——生命週期由本頁自管（下方 didChangeAppLifecycleState）。
+            useAppLifecycleState: false,
             placeholderBuilder: (_) => _buildPlaceholder(),
             errorBuilder: (context, error) =>
                 _buildError(context, _describeError(error)),
