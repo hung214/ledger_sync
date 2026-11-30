@@ -120,15 +120,16 @@ class _ReviewPageState extends ConsumerState<ReviewPage> {
       );
     }
     _merchantCtrl.text = draft.merchant.value ?? '';
-    // 備註寫入（PM 2026-11-29 裁決：**全平台同款**——發票號＋內容明細
-    // 一行一產品含數量金額；掃描/解析層改 camara_QR 方案後品名於
-    // 解析層依編碼參數還原，iOS 分流不再需要。無明細＝僅發票號）。
+    // 備註寫入（PM 2026-11-30 明細格式：**品名 數量*單價=金額**——
+    // 舊格式「品名×數量 金額」看不出金額是成交額還是單價；全平台同款，
+    // 無明細＝僅發票號）。
     final noteFmt = NumberFormat('#,###');
     _noteCtrl.text = [
       if (draft.invoiceNo != null) '發票號 ${draft.invoiceNo}',
       for (final item in draft.lineItems)
         if (item.name.trim().isNotEmpty)
-          '${item.name.trim()}×${item.quantity} ${noteFmt.format(item.amount)}',
+          '${item.name.trim()} ${item.quantity}*'
+              '${noteFmt.format(item.unitPrice)}=${noteFmt.format(item.amount)}',
     ].join('\n');
     // 類別預設（PM 2026-11-22：與帳戶同款 Sticky）＝**最後一次掃描入帳的
     // 類別**；無（或已刪除）→「其他」（acceptance S3.3）。
