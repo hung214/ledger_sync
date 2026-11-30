@@ -500,35 +500,6 @@ class _InvoiceCameraScanPageState extends ConsumerState<InvoiceCameraScanPage>
                         icon: const Icon(Icons.flash_on),
                         onPressed: () => _controller.toggleTorch(),
                       ),
-                    const SizedBox(width: 10),
-                    IconButton(
-                      tooltip: '直接拍照辨識',
-                      style: IconButton.styleFrom(
-                        backgroundColor: Colors.white.withValues(alpha: 0.12),
-                        foregroundColor: Colors.white,
-                        minimumSize: const Size(48, 48),
-                        shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(14),
-                        ),
-                      ),
-                      icon: const Icon(Icons.photo_camera_rounded),
-                      onPressed: () => _importFromPhoto(ImagePickSource.camera),
-                    ),
-                    const SizedBox(width: 8),
-                    IconButton(
-                      tooltip: '從相簿選擇照片',
-                      style: IconButton.styleFrom(
-                        backgroundColor: Colors.white.withValues(alpha: 0.12),
-                        foregroundColor: Colors.white,
-                        minimumSize: const Size(48, 48),
-                        shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(14),
-                        ),
-                      ),
-                      icon: const Icon(Icons.photo_library_rounded),
-                      onPressed: () =>
-                          _importFromPhoto(ImagePickSource.gallery),
-                    ),
                   ],
                 ),
               ),
@@ -683,27 +654,49 @@ class _InvoiceCameraScanPageState extends ConsumerState<InvoiceCameraScanPage>
                   ],
                 ],
               ),
-              if (_cameraStarted) ...[
-                const SizedBox(height: 4),
-                Row(
-                  mainAxisAlignment: MainAxisAlignment.center,
-                  children: [
-                    TextButton.icon(
+              // 拍照辨識／使用照片（PM 2026-11-30：移至下方——重複功能
+              // 收斂為一處；不依賴相機啟動狀態＝無相機環境的替代入口）。
+              const SizedBox(height: 8),
+              Row(
+                children: [
+                  Expanded(
+                    child: OutlinedButton.icon(
+                      style: OutlinedButton.styleFrom(
+                        foregroundColor: Colors.white,
+                        minimumSize: const Size(0, 44),
+                        side: BorderSide(
+                          color: Colors.white.withValues(alpha: 0.3),
+                        ),
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(14),
+                        ),
+                      ),
+                      onPressed: () => _importFromPhoto(ImagePickSource.camera),
+                      icon: const Icon(Icons.photo_camera_rounded, size: 18),
+                      label: const Text('拍照辨識'),
+                    ),
+                  ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: OutlinedButton.icon(
+                      style: OutlinedButton.styleFrom(
+                        foregroundColor: Colors.white,
+                        minimumSize: const Size(0, 44),
+                        side: BorderSide(
+                          color: Colors.white.withValues(alpha: 0.3),
+                        ),
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(14),
+                        ),
+                      ),
                       onPressed: () =>
                           _importFromPhoto(ImagePickSource.gallery),
-                      icon: const Icon(Icons.photo_library, size: 16),
-                      label: const Text(
-                        '從圖片匯入',
-                        style: TextStyle(fontSize: 12.5),
-                      ),
-                      style: TextButton.styleFrom(
-                        foregroundColor: Colors.white54,
-                        visualDensity: VisualDensity.compact,
-                      ),
+                      icon: const Icon(Icons.photo_library_rounded, size: 18),
+                      label: const Text('使用照片'),
                     ),
-                  ],
-                ),
-              ],
+                  ),
+                ],
+              ),
             ],
           ),
         ),
