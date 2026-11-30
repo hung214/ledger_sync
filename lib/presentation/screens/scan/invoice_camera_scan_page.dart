@@ -52,10 +52,6 @@ class _InvoiceCameraScanPageState extends ConsumerState<InvoiceCameraScanPage>
   /// 不重複入單；「重置」鈕可清除）。
   final Set<String> _seenCodes = {};
 
-  /// web 偵測訂閱（相機顯示自管——不用 MobileScanner widget，故直接
-  /// 聽 controller 條碼流；native 走 widget onDetect，不重複訂閱）。
-  StreamSubscription<BarcodeCapture>? _barcodesSub;
-
   /// 已透過使用者手勢啟動相機。
   bool _cameraStarted = false;
   bool _starting = false;
@@ -72,6 +68,10 @@ class _InvoiceCameraScanPageState extends ConsumerState<InvoiceCameraScanPage>
 
   /// 相機開機世代（重啟遞增——共享 slot 以 key 重掛命中新 `<video>`）。
   int _cameraGeneration = 0;
+
+  /// 共享 slot 收養就緒（相機啟動後下一 frame 才掛——mobile_scanner 的
+  /// `<video>` 已確定進 DOM，工廠查詢必中）。
+  bool _sharedViewArmed = false;
 
   @override
   void initState() {
@@ -100,17 +100,19 @@ class _InvoiceCameraScanPageState extends ConsumerState<InvoiceCameraScanPage>
       formats: const [BarcodeFormat.qrCode],
       cameraResolution: const Size(1920, 1080),
     );
-    // **web 相機顯示自管**（平台視圖滿版直出——無 MobileScanner widget），
-    // controller 須自行 attach：start() 會等 widget attach 500ms，逾時拋
-    // controllerNotAttached（PM 2026-11-30「相機啟動失敗：not been
-    // attached」即此——之前 minified 錯誤同源）。attach() 冪等；native
-    // 端 widget initState 之 attach 為 no-op。
-    // ignore: invalid_use_of_internal_member -- attach 為 headless 使用唯一途徑
+    // attach 冪等（web 端共享 slot 架構下 MobileScanner widget 恆掛＝
+    // widget initState 已 attach；此處為防時序之保險，no-op）。
+    // ignore: invalid_use_of_internal_member -- attach 冪等保險
     _controller.attach();
     if (kIsWeb) {
-      _barcodesSub = _controller.barcodes.listen(_onDetect);
       _cssWatchdog = Timer.periodic(const Duration(seconds: 1), (_) {
-        if (_cameraStarted) assertFullBleedVideoStyles();
+        if (!_cameraStarted) return;
+        if (!_sharedViewArmed) {
+          // 收養落空自癒（工廠查詢未命中時 1 秒內重試）。
+          setState(() => _sharedViewArmed = true);
+          return;
+        }
+        assertFullBleedVideoStyles();
       });
     }
   }
@@ -118,7 +120,6 @@ class _InvoiceCameraScanPageState extends ConsumerState<InvoiceCameraScanPage>
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
-    _barcodesSub?.cancel();
     _cssWatchdog?.cancel();
     _lineController.dispose();
     _pulseController.dispose();
@@ -152,6 +153,15 @@ class _InvoiceCameraScanPageState extends ConsumerState<InvoiceCameraScanPage>
       _cameraStarted = true;
       _startAttempts = 0;
       _cameraGeneration += 1;
+      // 收養時序：先讓 mobile_scanner 平台視圖掛載（video 進 DOM），
+      // 下一 frame 再疊共享 slot 收養（工廠查詢必中元素）。
+      if (kIsWeb) {
+        _sharedViewArmed = false;
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (!mounted) return;
+          setState(() => _sharedViewArmed = true);
+        });
+      }
       _lineController.repeat(reverse: true);
     } on MobileScannerException catch (error) {
       _handleStartFailure(error);
@@ -391,23 +401,30 @@ class _InvoiceCameraScanPageState extends ConsumerState<InvoiceCameraScanPage>
       body: Stack(
         fit: StackFit.expand,
         children: [
-          // 相機預覽分流（PM 2026-11-30「顯示改舊的＋左右貼邊」）：
-          // - **web**：平台視圖滿版直出——mobile_scanner 的 video 元素自帶
-          //   `object-fit:cover; 100%×100%`，由瀏覽器原生縮放＝貼邊滿版。
-          //   舊管線即此法（穩定）；MobileScanner 內建預覽以
-          //   `SizedBox(1920×1080)＋FittedBox` transform 縮放平台視圖，
-          //   WebKit 在路由返回後 transform 漂移＝預覽跳動縮小。
-          // - **native**：MobileScanner 內建預覽（BoxFit.cover）。
-          if (kIsWeb)
-            Positioned.fill(child: _buildWebCameraArea())
-          else
-            MobileScanner(
-              controller: _controller,
-              onDetect: _onDetect,
-              fit: BoxFit.cover,
-              placeholderBuilder: (_) => _buildPlaceholder(),
-              errorBuilder: (context, error) =>
-                  _buildError(context, _describeError(error)),
+          // 相機預覽（**兩層架構**——舊管線穩定性移植，PM 2026-11-30）：
+          // ① MobileScanner widget 恆掛（全平台）——attach＋條碼偵測＋
+          //    `<video>` 元素來源；其預覽槽在 video 被 ② 收養後為空殼。
+          // ② web：**共享平台視圖**疊上——session 常數 viewType＋單例
+          //    `<video>` 元素（Flutter 將其搬入本 slot，串流跟著元素走）；
+          //    iOS WebKit 對 mobile_scanner 每次重掛的異動式平台視圖會
+          //    漂移（跳動縮小）——常數 slot 不漂移（舊管線 T87 架構）。
+          //    native：無②——MobileScanner 內建預覽（BoxFit.cover）。
+          MobileScanner(
+            controller: _controller,
+            onDetect: _onDetect,
+            fit: BoxFit.cover,
+            placeholderBuilder: (_) => _buildPlaceholder(),
+            errorBuilder: (context, error) =>
+                _buildError(context, _describeError(error)),
+          ),
+          if (kIsWeb && _cameraStarted && _sharedViewArmed)
+            Positioned.fill(
+              child: KeyedSubtree(
+                key: ValueKey('camera-slot-$_cameraGeneration'),
+                child: SizedBox.expand(
+                  child: HtmlElementView(viewType: ensureSharedCameraView()),
+                ),
+              ),
             ),
           // 取景框動畫
           AnimatedBuilder(
@@ -466,20 +483,6 @@ class _InvoiceCameraScanPageState extends ConsumerState<InvoiceCameraScanPage>
             ),
           ),
         ],
-      ),
-    );
-  }
-
-  /// web 相機區域：未啟動＝placeholder；啟動失敗＝錯誤（含重啟）；
-  /// 已啟動＝**共享平台視圖滿版直出**（舊管線架構：session 單例元素＋
-  /// 常數 viewType——路由往返不再漂移；CSS object-fit:cover 原生貼邊）。
-  Widget _buildWebCameraArea() {
-    if (_startError != null) return _buildError(context, _startError!);
-    if (!_cameraStarted) return _buildPlaceholder();
-    return KeyedSubtree(
-      key: ValueKey('camera-slot-$_cameraGeneration'),
-      child: SizedBox.expand(
-        child: HtmlElementView(viewType: ensureSharedCameraView()),
       ),
     );
   }
