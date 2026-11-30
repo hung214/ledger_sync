@@ -11,6 +11,7 @@ import '../../../application/scan/invoice_draft_mapper.dart';
 import '../../../application/scan/scan_state.dart';
 import '../../../domain/entities/transaction_draft.dart';
 import '../../../platform/scan/scan_haptics.dart';
+import '../../../platform/scan/web_video_style_assert.dart';
 import 'review_page.dart';
 import 'scan_overlay.dart';
 
@@ -63,6 +64,11 @@ class _InvoiceCameraScanPageState extends ConsumerState<InvoiceCameraScanPage>
   /// 啟動重試次數（暫態失敗——前一個相機 session 釋放競態＝裝置忙碌）。
   int _startAttempts = 0;
 
+  /// **預覽樣式看門狗**（web；舊管線 T87 慣例——路由往返平台視圖重掛＝
+  /// `<video>` 內聯樣式漂移（object-fit:cover 掉回 contain）＝畫面變小
+  /// ＋左右黑邊；每秒重斷言，任何路徑掉樣式 1 秒內自癒）。
+  Timer? _cssWatchdog;
+
   @override
   void initState() {
     super.initState();
@@ -99,6 +105,9 @@ class _InvoiceCameraScanPageState extends ConsumerState<InvoiceCameraScanPage>
     _controller.attach();
     if (kIsWeb) {
       _barcodesSub = _controller.barcodes.listen(_onDetect);
+      _cssWatchdog = Timer.periodic(const Duration(seconds: 1), (_) {
+        if (_cameraStarted) assertFullBleedVideoStyles();
+      });
     }
   }
 
@@ -106,6 +115,7 @@ class _InvoiceCameraScanPageState extends ConsumerState<InvoiceCameraScanPage>
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
     _barcodesSub?.cancel();
+    _cssWatchdog?.cancel();
     _lineController.dispose();
     _pulseController.dispose();
     _controller.dispose();
@@ -344,6 +354,8 @@ class _InvoiceCameraScanPageState extends ConsumerState<InvoiceCameraScanPage>
     ).push(MaterialPageRoute<void>(builder: (_) => ReviewPage(items: [item])));
     if (!mounted) return;
     ref.read(scanDraftsProvider.notifier).reset();
+    // 返回即重斷言預覽樣式（路由往返漂移即時自癒，不等看門狗 1 秒）。
+    assertFullBleedVideoStyles();
     setState(() {
       _leftCode = null;
       _rightCode = null;
