@@ -14,6 +14,7 @@ import '../../../domain/entities/transaction_draft.dart';
 import '../../../platform/scan/scan_haptics.dart';
 import '../../../platform/scan/image_qr_scanner.dart';
 import '../../../platform/scan/preview_stabilizer.dart';
+import '../../../platform/scan/web_torch.dart';
 import 'review_page.dart';
 import 'scan_overlay.dart';
 
@@ -61,6 +62,9 @@ class _InvoiceCameraScanPageState extends ConsumerState<InvoiceCameraScanPage>
 
   /// 啟動重試次數（暫態失敗——前一個相機 session 釋放競態＝裝置忙碌）。
   int _startAttempts = 0;
+
+  /// 補光燈狀態（web＝applyConstraints 結果；native＝本地鏡像）。
+  bool _torchOn = false;
 
   @override
   void initState() {
@@ -491,15 +495,23 @@ class _InvoiceCameraScanPageState extends ConsumerState<InvoiceCameraScanPage>
                       onPressed: () => Navigator.of(context).maybePop(),
                     ),
                     const Spacer(),
-                    if (!kIsWeb)
-                      IconButton(
-                        style: IconButton.styleFrom(
-                          backgroundColor: Colors.black38,
-                          foregroundColor: Colors.white,
-                        ),
-                        icon: const Icon(Icons.flash_on),
-                        onPressed: () => _controller.toggleTorch(),
+                    IconButton(
+                      tooltip: _torchOn ? '關閉補光燈' : '開啟補光燈',
+                      style: IconButton.styleFrom(
+                        backgroundColor: Colors.black38,
+                        foregroundColor: _torchOn ? Colors.amber : Colors.white,
                       ),
+                      icon: Icon(_torchOn ? Icons.flash_on : Icons.flash_off),
+                      onPressed: () async {
+                        if (kIsWeb) {
+                          final ok = await toggleWebTorch(on: !_torchOn);
+                          if (ok && mounted) setState(() => _torchOn = ok);
+                        } else {
+                          await _controller.toggleTorch();
+                          if (mounted) setState(() => _torchOn = !_torchOn);
+                        }
+                      },
+                    ),
                   ],
                 ),
               ),
@@ -660,10 +672,10 @@ class _InvoiceCameraScanPageState extends ConsumerState<InvoiceCameraScanPage>
               Row(
                 children: [
                   Expanded(
-                    child: OutlinedButton.icon(
+                    child: OutlinedButton(
                       style: OutlinedButton.styleFrom(
                         foregroundColor: Colors.white,
-                        minimumSize: const Size(0, 44),
+                        minimumSize: const Size(0, 48),
                         side: BorderSide(
                           color: Colors.white.withValues(alpha: 0.3),
                         ),
@@ -672,16 +684,15 @@ class _InvoiceCameraScanPageState extends ConsumerState<InvoiceCameraScanPage>
                         ),
                       ),
                       onPressed: () => _importFromPhoto(ImagePickSource.camera),
-                      icon: const Icon(Icons.photo_camera_rounded, size: 18),
-                      label: const Text('拍照辨識'),
+                      child: const Icon(Icons.photo_camera_rounded),
                     ),
                   ),
                   const SizedBox(width: 10),
                   Expanded(
-                    child: OutlinedButton.icon(
+                    child: OutlinedButton(
                       style: OutlinedButton.styleFrom(
                         foregroundColor: Colors.white,
-                        minimumSize: const Size(0, 44),
+                        minimumSize: const Size(0, 48),
                         side: BorderSide(
                           color: Colors.white.withValues(alpha: 0.3),
                         ),
@@ -691,8 +702,7 @@ class _InvoiceCameraScanPageState extends ConsumerState<InvoiceCameraScanPage>
                       ),
                       onPressed: () =>
                           _importFromPhoto(ImagePickSource.gallery),
-                      icon: const Icon(Icons.photo_library_rounded, size: 18),
-                      label: const Text('使用照片'),
+                      child: const Icon(Icons.photo_library_rounded),
                     ),
                   ),
                 ],
