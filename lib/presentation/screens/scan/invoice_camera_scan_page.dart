@@ -60,6 +60,9 @@ class _InvoiceCameraScanPageState extends ConsumerState<InvoiceCameraScanPage>
   bool _handling = false;
   String? _startError;
 
+  /// 啟動重試次數（暫態失敗——前一個相機 session 釋放競態＝裝置忙碌）。
+  int _startAttempts = 0;
+
   @override
   void initState() {
     super.initState();
@@ -126,14 +129,32 @@ class _InvoiceCameraScanPageState extends ConsumerState<InvoiceCameraScanPage>
     try {
       await _controller.start();
       _cameraStarted = true;
+      _startAttempts = 0;
       _lineController.repeat(reverse: true);
     } on MobileScannerException catch (error) {
-      _startError = _describeError(error);
+      _handleStartFailure(error);
     } catch (_) {
       _startError = '相機啟動失敗，請確認權限後重試';
     } finally {
       if (mounted) setState(() => _starting = false);
     }
+  }
+
+  /// 啟動失敗處理：權限／不支援＝立即錯誤區；其他（**裝置忙碌**——
+  /// 前一個相機 session 釋放競態等暫態）＝自動重試（最多 2 次，間隔 800ms）。
+  void _handleStartFailure(MobileScannerException error) {
+    final permission =
+        error.errorCode == MobileScannerErrorCode.permissionDenied;
+    final unsupported = error.errorCode == MobileScannerErrorCode.unsupported;
+    if (!permission && !unsupported && _startAttempts < 2) {
+      _startAttempts += 1;
+      Timer(const Duration(milliseconds: 800), () {
+        if (mounted && !_cameraStarted) _startCamera();
+      });
+      return;
+    }
+    _startAttempts = 0;
+    if (mounted) setState(() => _startError = _describeError(error));
   }
 
   Future<void> _stopCamera() async {
@@ -155,10 +176,18 @@ class _InvoiceCameraScanPageState extends ConsumerState<InvoiceCameraScanPage>
     switch (error.errorCode) {
       case MobileScannerErrorCode.permissionDenied:
         return '相機權限被拒絕。\n請至系統「設定 → 相機」允許存取，再按重新啟動。';
+      case MobileScannerErrorCode.unsupported:
+        return '此裝置或瀏覽器不支援相機（需 HTTPS 與相機硬體）。';
       case MobileScannerErrorCode.controllerUninitialized:
         return '相機控制器尚未初始化，請重試';
       default:
-        return '相機啟動失敗：${error.errorDetails ?? error.errorCode.name}';
+        // RELEASE（dart2js）下 errorDetails.toString()＝'Instance of
+        // minified:…'——改用 message（DOMException 文字）組可讀訊息。
+        final message = error.errorDetails?.message;
+        if (message != null && message.isNotEmpty) {
+          return '相機啟動失敗：$message';
+        }
+        return '相機啟動失敗，請確認相機未被其他 App 佔用後重試';
     }
   }
 
