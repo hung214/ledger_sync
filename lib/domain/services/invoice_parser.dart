@@ -269,8 +269,32 @@ class InvoiceParser {
           onFailed();
         }
         return raw;
+      case 1:
+      case 3:
+        // **Latin-1 亂碼 → UTF-8 還原**（PM 2026-11-30「中文字會變亂碼」增補）：
+        // 部分引擎（BarcodeDetector/zxing）以 Latin-1 呈現 UTF-8 位元組——
+        // 純 Dart utf8 嚴格解碼即可還原；正確 UTF-8 字串（含 >0xFF 碼點）
+        // 與純 ASCII 原樣通過（不誤傷）。
+        return _repairUtf8Mojibake(raw) ?? raw;
       default:
-        return raw;
+        return _repairUtf8Mojibake(raw) ?? raw;
+    }
+  }
+
+  /// Latin-1 亂碼 → UTF-8 嚴格還原；不滿足條件（純 ASCII、含 U+FFFD／
+  /// 非 Latin-1 碼點＝位元組已丟、嚴格解碼失敗）回 null＝原樣。
+  static String? _repairUtf8Mojibake(String raw) {
+    final units = raw.codeUnits;
+    var hasHighByte = false;
+    for (final unit in units) {
+      if (unit > 0xFF) return null; // U+FFFD 等——位元組已丟，不可還原
+      if (unit > 0x7F) hasHighByte = true;
+    }
+    if (!hasHighByte) return null; // 純 ASCII——無需還原
+    try {
+      return utf8.decode(units, allowMalformed: false);
+    } on FormatException {
+      return null;
     }
   }
 

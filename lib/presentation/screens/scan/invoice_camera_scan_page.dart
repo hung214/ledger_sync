@@ -303,12 +303,6 @@ class _InvoiceCameraScanPageState extends ConsumerState<InvoiceCameraScanPage>
     _submitDraft(draft);
   }
 
-  /// 手動開一筆（空白確認卡——號碼/金額確認頁補）。
-  Future<void> _openManualEntry() async {
-    if (_handling) return;
-    _submitDraft(TransactionDraft.blank(DateTime.now()));
-  }
-
   /// 從圖片匯入（PC／相機不可用路徑；檔案選擇→解 QR→確認清單）。
   Future<void> _importFromPhoto() async {
     if (_handling) return;
@@ -606,19 +600,6 @@ class _InvoiceCameraScanPageState extends ConsumerState<InvoiceCameraScanPage>
                       icon: const Icon(Icons.photo_library, size: 16),
                       label: const Text(
                         '從圖片匯入',
-                        style: TextStyle(fontSize: 12.5),
-                      ),
-                      style: TextButton.styleFrom(
-                        foregroundColor: Colors.white54,
-                        visualDensity: VisualDensity.compact,
-                      ),
-                    ),
-                    const SizedBox(width: 8),
-                    TextButton.icon(
-                      onPressed: _openManualEntry,
-                      icon: const Icon(Icons.edit_note, size: 16),
-                      label: const Text(
-                        '手動開一筆',
                         style: TextStyle(fontSize: 12.5),
                       ),
                       style: TextButton.styleFrom(
