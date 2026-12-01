@@ -52,7 +52,13 @@ class _OverviewPageState extends ConsumerState<OverviewPage> {
     setState(() => _month = (d.year, d.month));
   }
 
-  /// 月份選擇器（雙擊收支面板開啟——年 ◀▶＋12 月格）。
+  /// 雙擊：回到本月（PM 2026-11-30）。
+  void _backToCurrentMonth() {
+    final now = Clock.now();
+    setState(() => _month = (now.year, now.month));
+  }
+
+  /// 月份選擇器（長按收支面板開啟——年 ◀▶＋12 月格）。
   Future<void> _pickMonth() async {
     final picked = await showDialog<(int, int)>(
       context: context,
@@ -105,10 +111,12 @@ class _OverviewPageState extends ConsumerState<OverviewPage> {
           // **連點兩下**＝月份選擇器。
           onHorizontalDragEnd: (details) {
             final v = details.primaryVelocity ?? 0;
-            if (v < -120) _shiftMonth(-1);
-            if (v > 120) _shiftMonth(1);
+            // 向左滑＝下個月、向右滑＝上個月（PM 2026-11-30 調整）。
+            if (v < -120) _shiftMonth(1);
+            if (v > 120) _shiftMonth(-1);
           },
-          onDoubleTap: _pickMonth,
+          onDoubleTap: _backToCurrentMonth,
+          onLongPress: _pickMonth,
           behavior: HitTestBehavior.opaque,
           child: Column(
             children: [
@@ -141,7 +149,7 @@ class _OverviewPageState extends ConsumerState<OverviewPage> {
               ),
               const SizedBox(height: 4),
               Text(
-                '← 左右滑動切換月份 · 連點兩下選擇月份 →',
+                '← 右滑上月 · 左滑下月 · 雙擊回本月 · 長按選月份 →',
                 style: Theme.of(context).textTheme.bodySmall
                     ?.copyWith(color: Theme.of(context).colorScheme.outline),
               ),
@@ -793,18 +801,17 @@ class _MonthPickerDialogState extends State<_MonthPickerDialog> {
           ),
         ],
       ),
-      content: SizedBox(
-        width: 280,
-        child: GridView.count(
-          crossAxisCount: 4,
-          shrinkWrap: true,
-          childAspectRatio: 1.5,
-          mainAxisSpacing: 6,
-          crossAxisSpacing: 6,
-          children: [
-            for (var m = 1; m <= 12; m++)
-              OutlinedButton(
+      content: Wrap(
+        spacing: 8,
+        runSpacing: 8,
+        children: [
+          for (var m = 1; m <= 12; m++)
+            SizedBox(
+              width: 60,
+              height: 44,
+              child: OutlinedButton(
                 style: OutlinedButton.styleFrom(
+                  padding: EdgeInsets.zero,
                   side: BorderSide(
                     color: m == _selectedMonth
                         ? Theme.of(context).colorScheme.primary
@@ -817,16 +824,21 @@ class _MonthPickerDialogState extends State<_MonthPickerDialog> {
                 ),
                 onPressed: () => Navigator.of(context).pop((_year, m)),
                 child: Text(
-                  '$m 月',
+                  '$m',
+                  textAlign: TextAlign.center,
                   style: TextStyle(
+                    fontSize: 15,
                     fontWeight: m == _selectedMonth
                         ? FontWeight.w700
                         : FontWeight.w400,
+                    color: m == _selectedMonth
+                        ? Theme.of(context).colorScheme.primary
+                        : Theme.of(context).colorScheme.onSurface,
                   ),
                 ),
               ),
-          ],
-        ),
+            ),
+        ],
       ),
       actions: [
         TextButton(
