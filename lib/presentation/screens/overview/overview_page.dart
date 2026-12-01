@@ -783,6 +783,7 @@ class _MonthPickerDialogState extends State<_MonthPickerDialog> {
 
   @override
   Widget build(BuildContext context) {
+    final now = DateTime.now();
     return AlertDialog(
       title: Row(
         children: [
@@ -791,10 +792,25 @@ class _MonthPickerDialogState extends State<_MonthPickerDialog> {
             onPressed: () => setState(() => _year--),
           ),
           Expanded(
-            child: Text(
-              '$_year 年',
-              textAlign: TextAlign.center,
-              style: Theme.of(context).textTheme.titleMedium,
+            child: DropdownButton<int>(
+              value: _year,
+              isExpanded: true,
+              underline: const SizedBox(),
+              alignment: Alignment.center,
+              items: [
+                for (var y = now.year - 4; y <= now.year + 1; y++)
+                  DropdownMenuItem(
+                    value: y,
+                    child: Text(
+                      '$y 年',
+                      textAlign: TextAlign.center,
+                      style: Theme.of(context).textTheme.titleMedium,
+                    ),
+                  ),
+              ],
+              onChanged: (y) {
+                if (y != null) setState(() => _year = y);
+              },
             ),
           ),
           IconButton(
