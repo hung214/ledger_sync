@@ -40,6 +40,7 @@ class StatsPage extends ConsumerStatefulWidget {
 class _StatsPageState extends ConsumerState<StatsPage> {
   (int, int)? _selected; // (year, month)；null = 最新有資料月份
   StatsMetric _metric = StatsMetric.expense;
+  int? _idxSelected; // 資產指數圖：點選之月份索引（null＝未選）
 
   /// 月份位移（◀▶；跨年）。
   void _shiftMonth(int delta) {
@@ -255,20 +256,6 @@ class _StatsPageState extends ConsumerState<StatsPage> {
     final assetBase = assetPoints[assetKeys.first] ?? 0;
     double assetIndex(int assets) =>
         assetBase == 0 ? 100 : assets * 100 / assetBase;
-
-    // 指數表：月對月漲跌（指數差；正值＝漲）。
-    String assetDelta(int i) {
-      final cur = assetIndex(assetPoints[assetKeys[i]] ?? 0);
-      final prev = assetIndex(assetPoints[assetKeys[i - 1]] ?? 0);
-      final d = cur - prev;
-      return '${d >= 0 ? '+' : '−'}${d.abs().toStringAsFixed(1)}';
-    }
-
-    Color assetDeltaColor(int i) {
-      final cur = assetIndex(assetPoints[assetKeys[i]] ?? 0);
-      final prev = assetIndex(assetPoints[assetKeys[i - 1]] ?? 0);
-      return cur >= prev ? tokens.success : tokens.danger;
-    }
 
     return Scaffold(
       appBar: AppBar(title: const Text('統計')),
@@ -516,9 +503,19 @@ class _StatsPageState extends ConsumerState<StatsPage> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text(
-                  '近 12 月總資產指數',
-                  style: Theme.of(context).textTheme.labelLarge,
+                Row(
+                  children: [
+                    Text(
+                      '近 12 月總資產指數',
+                      style: Theme.of(context).textTheme.labelLarge,
+                    ),
+                    const Spacer(),
+                    Text(
+                      '累計結餘 '
+                      '${masked ? '●●●●' : fmt.format(cumulativeTrend.isEmpty ? 0 : cumulativeTrend[trendKeys.last] ?? 0)}',
+                      style: TextStyle(fontSize: 11, color: tokens.subText),
+                    ),
+                  ],
                 ),
                 Text(
                   '基期：${assetKeys.first.$1 % 100}/${assetKeys.first.$2.toString().padLeft(2, '0')} = 100'
@@ -526,45 +523,74 @@ class _StatsPageState extends ConsumerState<StatsPage> {
                   style: TextStyle(fontSize: 10, color: tokens.subText),
                 ),
                 const SizedBox(height: 8),
-                Row(
-                  children: [
-                    _idxHead('月份', 3),
-                    _idxHead('總資產', 4),
-                    _idxHead('指數', 2),
-                    _idxHead('漲跌', 2),
-                  ],
-                ),
-                const Divider(height: 10),
-                for (var i = 0; i < assetKeys.length; i++)
-                  Padding(
-                    padding: const EdgeInsets.symmetric(vertical: 3),
-                    child: Row(
-                      children: [
-                        // 短年份格式——避免與月份列「2026/10」全域 finder 撞名。
-                        _idxCell(
-                          '${assetKeys[i].$1 % 100}/'
-                          '${assetKeys[i].$2.toString().padLeft(2, '0')} 月',
-                          3,
-                        ),
-                        _idxCell(
-                          masked
-                              ? '●●●●'
-                              : fmt.format(assetPoints[assetKeys[i]] ?? 0),
-                          4,
-                        ),
-                        _idxCell(
-                          (assetIndex(assetPoints[assetKeys[i]] ?? 0))
-                              .toStringAsFixed(1),
-                          2,
-                        ),
-                        _idxCell(
-                          i == 0 ? '基期' : assetDelta(i),
-                          2,
-                          color: i == 0 ? tokens.subText : assetDeltaColor(i),
-                        ),
-                      ],
-                    ),
+                SizedBox(
+                  height: 180,
+                  child: _IndexLineChart(
+                    keys: assetKeys,
+                    indices: [
+                      for (final k in assetKeys)
+                        assetIndex(assetPoints[k] ?? 0),
+                    ],
+                    selectedIndex: _idxSelected,
+                    onSelect: (i) => setState(() => _idxSelected = i),
                   ),
+                ),
+                const SizedBox(height: 8),
+                // 點選折線 → 顯示該月淨額（PM 2026-12-01）。
+                Container(
+                  width: double.infinity,
+                  padding: const EdgeInsets.symmetric(
+                    vertical: 8,
+                    horizontal: 12,
+                  ),
+                  decoration: BoxDecoration(
+                    color: Theme.of(context).colorScheme.surfaceContainerHighest
+                        .withValues(alpha: 0.5),
+                    borderRadius: BorderRadius.circular(10),
+                  ),
+                  child: _idxSelected == null
+                      ? Text(
+                          '點選折線可查看該月淨額',
+                          style: TextStyle(fontSize: 12, color: tokens.subText),
+                          textAlign: TextAlign.center,
+                        )
+                      : Builder(
+                          builder: (context) {
+                            final k = assetKeys[_idxSelected!];
+                            final net = netTrend[k] ?? 0;
+                            return Text.rich(
+                              TextSpan(
+                                children: [
+                                  TextSpan(
+                                    text:
+                                        '${k.$1}/${k.$2.toString().padLeft(2, '0')} ',
+                                    style: const TextStyle(
+                                      fontWeight: FontWeight.w700,
+                                    ),
+                                  ),
+                                  const TextSpan(text: '淨額 '),
+                                  TextSpan(
+                                    text: _signed(net, true, fmt),
+                                    style: TextStyle(
+                                      fontWeight: FontWeight.w700,
+                                      color: net >= 0
+                                          ? tokens.success
+                                          : tokens.danger,
+                                    ),
+                                  ),
+                                ],
+                                style: TextStyle(
+                                  fontSize: 13,
+                                  color: Theme.of(context)
+                                      .colorScheme
+                                      .onSurface,
+                                ),
+                              ),
+                              textAlign: TextAlign.center,
+                            );
+                          },
+                        ),
+                ),
               ],
             ),
           ),
@@ -572,26 +598,6 @@ class _StatsPageState extends ConsumerState<StatsPage> {
       ),
     );
   }
-
-  /// 指數表表頭（右對齊小字）。
-  static Widget _idxHead(String label, int flex) => Expanded(
-    flex: flex,
-    child: Text(
-      label,
-      textAlign: TextAlign.end,
-      style: TextStyle(fontSize: 10, color: Colors.grey.shade600),
-    ),
-  );
-
-  /// 指數表儲存格（右對齊；可選顏色）。
-  static Widget _idxCell(String text, int flex, {Color? color}) => Expanded(
-    flex: flex,
-    child: Text(
-      text,
-      textAlign: TextAlign.end,
-      style: TextStyle(fontSize: 12, color: color),
-    ),
-  );
 
   /// 趨勢列數值：淨額帶正負號（支出／收入為原值）。
   static String _signed(int v, bool signed, NumberFormat fmt) =>
@@ -851,5 +857,133 @@ class _TrendBarChart extends StatelessWidget {
   static String fmtTrend(double v) {
     final n = v.round();
     return NumberFormat('#,###').format(n);
+  }
+}
+
+/// 資產指數 Spline 折線圖（PM 2026-12-01）：Y 軸聚焦指數區間（非 0 基準），
+/// 點選資料點回呼索引——確認清單式互動。
+class _IndexLineChart extends StatelessWidget {
+  const _IndexLineChart({
+    required this.keys,
+    required this.indices,
+    required this.selectedIndex,
+    required this.onSelect,
+  });
+
+  final List<(int, int)> keys;
+  final List<double> indices;
+  final int? selectedIndex;
+  final ValueChanged<int> onSelect;
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    final minV = indices.isEmpty ? 100.0 : indices.reduce(math.min);
+    final maxV = indices.isEmpty ? 100.0 : indices.reduce(math.max);
+    return LineChart(
+      LineChartData(
+        // Y 軸聚焦指數區間（指數＝累計倍率，0 基準無意義）。
+        minY: (minV - 2).clamp(0, double.infinity),
+        maxY: maxV + 2,
+        lineBarsData: [
+          LineChartBarData(
+            spots: [
+              for (var i = 0; i < keys.length; i++)
+                FlSpot(i.toDouble(), indices[i]),
+            ],
+            isCurved: true,
+            curveSmoothness: 0.35,
+            preventCurveOverShooting: true,
+            barWidth: 2.5,
+            color: scheme.primary,
+            dotData: FlDotData(
+              show: true,
+              getDotPainter: (spot, _, barData, _) => FlDotCirclePainter(
+                radius: selectedIndex == spot.x.toInt() ? 6 : 3.5,
+                color: selectedIndex == spot.x.toInt()
+                    ? scheme.primary
+                    : scheme.primary.withValues(alpha: 0.7),
+              ),
+            ),
+            belowBarData: BarAreaData(
+              show: true,
+              color: scheme.primary.withValues(alpha: 0.08),
+            ),
+          ),
+        ],
+        lineTouchData: LineTouchData(
+          handleBuiltInTouches: true,
+          touchCallback: (event, response) {
+            if (event is FlTapUpEvent) {
+              final spots = response?.lineBarSpots;
+              if (spots != null && spots.isNotEmpty) {
+                onSelect(spots.first.x.toInt());
+              }
+            }
+          },
+          touchTooltipData: LineTouchTooltipData(
+            getTooltipItems: (spots) => [
+              for (final spot in spots)
+                LineTooltipItem(
+                  '指數 ${spot.y.toStringAsFixed(1)}',
+                  TextStyle(color: scheme.onSurface),
+                ),
+            ],
+          ),
+        ),
+        titlesData: FlTitlesData(
+          topTitles: const AxisTitles(
+            sideTitles: SideTitles(showTitles: false),
+          ),
+          rightTitles: const AxisTitles(
+            sideTitles: SideTitles(showTitles: false),
+          ),
+          leftTitles: AxisTitles(
+            sideTitles: SideTitles(
+              showTitles: true,
+              reservedSize: 36,
+              interval: 2,
+              getTitlesWidget: (value, meta) => Text(
+                value.toStringAsFixed(0),
+                style: TextStyle(fontSize: 9, color: scheme.onSurfaceVariant),
+              ),
+            ),
+          ),
+          bottomTitles: AxisTitles(
+            sideTitles: SideTitles(
+              showTitles: true,
+              reservedSize: 22,
+              interval: 1,
+              getTitlesWidget: (value, meta) {
+                final i = value.toInt();
+                if (i < 0 || i >= keys.length) {
+                  return const SizedBox.shrink();
+                }
+                return Padding(
+                  padding: const EdgeInsets.only(top: 4),
+                  child: Text(
+                    '${keys[i].$2}/${keys[i].$1 % 100}',
+                    style: TextStyle(
+                      fontSize: 9,
+                      color: scheme.onSurfaceVariant,
+                    ),
+                  ),
+                );
+              },
+            ),
+          ),
+        ),
+        gridData: FlGridData(
+          show: true,
+          drawVerticalLine: false,
+          horizontalInterval: 2,
+          getDrawingHorizontalLine: (v) => FlLine(
+            color: scheme.outlineVariant.withValues(alpha: 0.4),
+            strokeWidth: 1,
+          ),
+        ),
+        borderData: FlBorderData(show: false),
+      ),
+    );
   }
 }
