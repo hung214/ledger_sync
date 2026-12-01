@@ -783,7 +783,6 @@ class _MonthPickerDialogState extends State<_MonthPickerDialog> {
 
   @override
   Widget build(BuildContext context) {
-    final now = DateTime.now();
     return AlertDialog(
       title: Row(
         children: [
@@ -800,21 +799,21 @@ class _MonthPickerDialogState extends State<_MonthPickerDialog> {
           ),
           IconButton(
             icon: const Icon(Icons.chevron_right),
-            onPressed: _year >= now.year
-                ? null // 未來年份不開放
-                : () => setState(() => _year++),
+            onPressed: () => setState(() => _year++),
           ),
         ],
       ),
-      content: Wrap(
-        spacing: 8,
-        runSpacing: 8,
-        children: [
-          for (var m = 1; m <= 12; m++)
-            SizedBox(
-              width: 60,
-              height: 44,
-              child: OutlinedButton(
+      content: SizedBox(
+        width: 260,
+        child: GridView.count(
+          crossAxisCount: 4,
+          shrinkWrap: true,
+          childAspectRatio: 1.35,
+          mainAxisSpacing: 6,
+          crossAxisSpacing: 6,
+          children: [
+            for (var m = 1; m <= 12; m++)
+              OutlinedButton(
                 style: OutlinedButton.styleFrom(
                   padding: EdgeInsets.zero,
                   side: BorderSide(
@@ -832,7 +831,7 @@ class _MonthPickerDialogState extends State<_MonthPickerDialog> {
                   '$m',
                   textAlign: TextAlign.center,
                   style: TextStyle(
-                    fontSize: 15,
+                    fontSize: 14,
                     fontWeight: m == _selectedMonth
                         ? FontWeight.w700
                         : FontWeight.w400,
@@ -842,8 +841,8 @@ class _MonthPickerDialogState extends State<_MonthPickerDialog> {
                   ),
                 ),
               ),
-            ),
-        ],
+          ],
+        ),
       ),
       actions: [
         TextButton(
