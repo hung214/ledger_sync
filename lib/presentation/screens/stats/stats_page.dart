@@ -5,7 +5,6 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart' hide TextDirection;
 
-import '../../../application/accounts/totals_service.dart';
 import '../../../application/lock/lock_fe_state.dart';
 import '../../../application/providers.dart';
 import '../../../application/reports/report_service.dart';
@@ -82,6 +81,7 @@ class _StatsPageState extends ConsumerState<StatsPage> {
     final db = ref.watch(dbProvider);
     final fmt = NumberFormat('#,###');
     final tokens = AppTokens.of(context);
+    final masked = ref.watch(privacyMaskedProvider);
 
     // 期間選單／趨勢的月份來源＝**所有未刪除交易**（含收入；PM 2026-10-27）。
     final allTxs = db
@@ -199,6 +199,11 @@ class _StatsPageState extends ConsumerState<StatsPage> {
       }
     }
 
+    // 累計結餘折線：最近 12 個月（trendKeys 升冪尾段）。
+    final cumKeys12 = trendKeys.length > 12
+        ? trendKeys.sublist(trendKeys.length - 12)
+        : trendKeys;
+
     // 扇區／圖例**同一來源**（淨額檢視＝收入綠／支出紅；其餘＝statsPalette）。
     final composition =
         _metric == StatsMetric.net || _metric == StatsMetric.cumulative;
@@ -211,51 +216,6 @@ class _StatsPageState extends ConsumerState<StatsPage> {
     Color colorAt(int i) => donutColors != null && i < donutColors.length
         ? donutColors[i]
         : statsPalette[i % statsPalette.length];
-
-    // ── 近 12 月總資產指數（PM 2026-11-30：基期＝12 個月前＝100，
-    // 累計指數——各月底總資產相對基期倍率，漲跌幅度一目了然）。
-    // 回推法：時點後之流入（income）扣除、流出（expense/repayment/儲值
-    // 轉入信用卡）加回；transfer 帳戶互轉＝總資產不變。
-    final masked = ref.watch(privacyMaskedProvider);
-    final accountsNow = ref
-        .watch(activeAccountsProvider)
-        .where((a) => !a.archived)
-        .toList();
-    final currentAssets = TotalsService(db).compute().assetsMinor;
-    int assetsAt(DateTime t) {
-      var assets = currentAssets;
-      for (final tx in allTxs) {
-        final d = DateTime.fromMillisecondsSinceEpoch(tx.occurredAt);
-        if (!d.isAfter(t)) continue;
-        switch (tx.kind) {
-          case 'income':
-            assets -= tx.amountMinor;
-          case 'expense' || 'repayment':
-            assets += tx.amountMinor;
-          case 'transfer':
-            final to = accountsNow
-                .where((a) => a.id == tx.toAccountId)
-                .firstOrNull;
-            if (to != null && to.type == 'credit') assets += tx.amountMinor;
-        }
-      }
-      return assets;
-    }
-
-    final now = DateTime.now();
-    final assetKeys = <(int, int)>[
-      for (var i = 11; i >= 0; i--)
-        () {
-          final d = DateTime(now.year, now.month - i);
-          return (d.year, d.month);
-        }(),
-    ];
-    final assetPoints = <(int, int), int>{
-      for (final k in assetKeys) k: assetsAt(DateTime(k.$1, k.$2 + 1)), // 該月月底
-    };
-    final assetBase = assetPoints[assetKeys.first] ?? 0;
-    double assetIndex(int assets) =>
-        assetBase == 0 ? 100 : assets * 100 / assetBase;
 
     return Scaffold(
       appBar: AppBar(title: const Text('統計')),
@@ -506,37 +466,45 @@ class _StatsPageState extends ConsumerState<StatsPage> {
                 Row(
                   children: [
                     Text(
-                      '近 12 月總資產指數',
+                      '近 12 月累計結餘',
                       style: Theme.of(context).textTheme.labelLarge,
                     ),
                     const Spacer(),
                     Text(
-                      '累計結餘 '
+                      '目前累計 '
                       '${masked ? '●●●●' : fmt.format(cumulativeTrend.isEmpty ? 0 : cumulativeTrend[trendKeys.last] ?? 0)}',
                       style: TextStyle(fontSize: 11, color: tokens.subText),
                     ),
                   ],
                 ),
-                Text(
-                  '基期：${assetKeys.first.$1 % 100}/${assetKeys.first.$2.toString().padLeft(2, '0')} = 100'
-                  '（指數＝各月底總資產 ÷ 基期 × 100）',
-                  style: TextStyle(fontSize: 10, color: tokens.subText),
-                ),
                 const SizedBox(height: 8),
+                // **累計結餘折線**（PM 2026-12-01）：讓使用者看出每個月
+                // 累計結餘持續上升或下降——Y 軸帶 0 基準線（可負值）。
                 SizedBox(
                   height: 180,
-                  child: _IndexLineChart(
-                    keys: assetKeys,
-                    indices: [
-                      for (final k in assetKeys)
-                        assetIndex(assetPoints[k] ?? 0),
-                    ],
-                    selectedIndex: _idxSelected,
-                    onSelect: (i) => setState(() => _idxSelected = i),
-                  ),
+                  child: cumKeys12.isEmpty
+                      ? Center(
+                          child: Text(
+                            '尚無資料',
+                            style: TextStyle(
+                              fontSize: 12,
+                              color: tokens.subText,
+                            ),
+                          ),
+                        )
+                      : _CumulativeLineChart(
+                          keys: cumKeys12,
+                          values: [
+                            for (final k in cumKeys12) cumulativeTrend[k] ?? 0,
+                          ],
+                          selectedIndex: _idxSelected,
+                          onSelect: (i) => setState(() => _idxSelected = i),
+                          masked: masked,
+                          fmt: fmt,
+                        ),
                 ),
                 const SizedBox(height: 8),
-                // 點選折線 → 顯示該月淨額（PM 2026-12-01）。
+                // 點選折線 → 顯示該月淨額（PM 2026-11-30）。
                 Container(
                   width: double.infinity,
                   padding: const EdgeInsets.symmetric(
@@ -556,7 +524,7 @@ class _StatsPageState extends ConsumerState<StatsPage> {
                         )
                       : Builder(
                           builder: (context) {
-                            final k = assetKeys[_idxSelected!];
+                            final k = cumKeys12[_idxSelected!];
                             final net = netTrend[k] ?? 0;
                             return Text.rich(
                               TextSpan(
@@ -602,6 +570,19 @@ class _StatsPageState extends ConsumerState<StatsPage> {
   /// 趨勢列數值：淨額帶正負號（支出／收入為原值）。
   static String _signed(int v, bool signed, NumberFormat fmt) =>
       signed ? '${v < 0 ? '-' : ''}${fmt.format(v.abs())}' : fmt.format(v);
+}
+
+/// Y 軸刻度緊湊格式（1,000→1k、12,000→12k；<1,000 原樣）。
+String _compactY(int v) {
+  final abs = v.abs();
+  if (abs >= 1000) {
+    final k = abs / 1000;
+    final text = k == k.roundToDouble()
+        ? k.round().toString()
+        : k.toStringAsFixed(1);
+    return '${v < 0 ? '-' : ''}$text k';
+  }
+  return v.toString();
 }
 
 /// 月份列左右鈕（11 雛型 `.mk`：白底圓角外框）。
@@ -862,34 +843,40 @@ class _TrendBarChart extends StatelessWidget {
 
 /// 資產指數 Spline 折線圖（PM 2026-12-01）：Y 軸聚焦指數區間（非 0 基準），
 /// 點選資料點回呼索引——確認清單式互動。
-class _IndexLineChart extends StatelessWidget {
-  const _IndexLineChart({
+
+/// 累計結餘 Spline 折線圖（PM 2026-12-01）：讓使用者看出每個月累計
+/// 結餘持續上升或下降——**Y 軸可負值、0 基準線加粗**（低於 0＝入不敷出）。
+class _CumulativeLineChart extends StatelessWidget {
+  const _CumulativeLineChart({
     required this.keys,
-    required this.indices,
+    required this.values,
     required this.selectedIndex,
     required this.onSelect,
+    required this.masked,
+    required this.fmt,
   });
 
   final List<(int, int)> keys;
-  final List<double> indices;
+  final List<int> values;
   final int? selectedIndex;
   final ValueChanged<int> onSelect;
+  final bool masked;
+  final NumberFormat fmt;
 
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
-    final minV = indices.isEmpty ? 100.0 : indices.reduce(math.min);
-    final maxV = indices.isEmpty ? 100.0 : indices.reduce(math.max);
+    final minV = values.isEmpty ? 0 : values.reduce(math.min);
+    final maxV = values.isEmpty ? 0 : values.reduce(math.max);
     return LineChart(
       LineChartData(
-        // Y 軸聚焦指數區間（指數＝累計倍率，0 基準無意義）。
-        minY: (minV - 2).clamp(0, double.infinity),
-        maxY: maxV + 2,
+        minY: minV < 0 ? minV * 1.15 : 0,
+        maxY: maxV <= 0 ? 100 : maxV * 1.15,
         lineBarsData: [
           LineChartBarData(
             spots: [
               for (var i = 0; i < keys.length; i++)
-                FlSpot(i.toDouble(), indices[i]),
+                FlSpot(i.toDouble(), values[i].toDouble()),
             ],
             isCurved: true,
             curveSmoothness: 0.35,
@@ -925,7 +912,7 @@ class _IndexLineChart extends StatelessWidget {
             getTooltipItems: (spots) => [
               for (final spot in spots)
                 LineTooltipItem(
-                  '指數 ${spot.y.toStringAsFixed(1)}',
+                  masked ? '累計 ●●●●' : '累計 ${fmt.format(spot.y.toInt())}',
                   TextStyle(color: scheme.onSurface),
                 ),
             ],
@@ -941,10 +928,11 @@ class _IndexLineChart extends StatelessWidget {
           leftTitles: AxisTitles(
             sideTitles: SideTitles(
               showTitles: true,
-              reservedSize: 36,
-              interval: 2,
+              reservedSize: 44,
+              interval: 1,
               getTitlesWidget: (value, meta) => Text(
-                value.toStringAsFixed(0),
+                // 緊湊格式（1,000→1k）——避免與內文金額全域 finder 撞名。
+                masked ? '●' : _compactY(value.toInt()),
                 style: TextStyle(fontSize: 9, color: scheme.onSurfaceVariant),
               ),
             ),
@@ -976,10 +964,13 @@ class _IndexLineChart extends StatelessWidget {
         gridData: FlGridData(
           show: true,
           drawVerticalLine: false,
-          horizontalInterval: 2,
+          horizontalInterval: 1,
           getDrawingHorizontalLine: (v) => FlLine(
-            color: scheme.outlineVariant.withValues(alpha: 0.4),
-            strokeWidth: 1,
+            // **0 基準線加粗**（累計可負——低於 0＝入不敷出）。
+            color: v == 0
+                ? scheme.outline
+                : scheme.outlineVariant.withValues(alpha: 0.4),
+            strokeWidth: v == 0 ? 1.4 : 1,
           ),
         ),
         borderData: FlBorderData(show: false),
