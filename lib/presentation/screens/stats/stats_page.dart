@@ -5,6 +5,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart' hide TextDirection;
 
+import '../../../application/accounts/totals_service.dart';
+import '../../../application/lock/lock_fe_state.dart';
 import '../../../application/providers.dart';
 import '../../../application/reports/report_service.dart';
 import '../../theme/app_theme.dart';
@@ -49,26 +51,29 @@ class _StatsPageState extends ConsumerState<StatsPage> {
 
   (int, int)? _latest() {
     final db = ref.read(dbProvider);
-    final months = db
-        .allTransactions()
-        .where((t) => t.deletedAt == null)
-        .map((t) {
-          final d = DateTime.fromMillisecondsSinceEpoch(t.occurredAt);
-          return (d.year, d.month);
-        })
-        .toSet()
-        .toList()
-      ..sort((a, b) =>
-          a.$1 == b.$1 ? b.$2.compareTo(a.$2) : b.$1.compareTo(a.$1));
+    final months =
+        db
+            .allTransactions()
+            .where((t) => t.deletedAt == null)
+            .map((t) {
+              final d = DateTime.fromMillisecondsSinceEpoch(t.occurredAt);
+              return (d.year, d.month);
+            })
+            .toSet()
+            .toList()
+          ..sort(
+            (a, b) =>
+                a.$1 == b.$1 ? b.$2.compareTo(a.$2) : b.$1.compareTo(a.$1),
+          );
     return months.isEmpty ? null : months.first;
   }
 
   String get _metricLabel => switch (_metric) {
-        StatsMetric.expense => '支出',
-        StatsMetric.income => '收入',
-        StatsMetric.net => '淨額',
-        StatsMetric.cumulative => '累計結餘',
-      };
+    StatsMetric.expense => '支出',
+    StatsMetric.income => '收入',
+    StatsMetric.net => '淨額',
+    StatsMetric.cumulative => '累計結餘',
+  };
 
   @override
   Widget build(BuildContext context) {
@@ -78,8 +83,10 @@ class _StatsPageState extends ConsumerState<StatsPage> {
     final tokens = AppTokens.of(context);
 
     // 期間選單／趨勢的月份來源＝**所有未刪除交易**（含收入；PM 2026-10-27）。
-    final allTxs =
-        db.allTransactions().where((t) => t.deletedAt == null).toList();
+    final allTxs = db
+        .allTransactions()
+        .where((t) => t.deletedAt == null)
+        .toList();
     (int, int) keyOf(int ms) {
       final d = DateTime.fromMillisecondsSinceEpoch(ms);
       return (d.year, d.month);
@@ -88,9 +95,11 @@ class _StatsPageState extends ConsumerState<StatsPage> {
     // 月份清單（新→舊）——DBG-015：原比較子誤寫 `b.$2.compareTo(b.$2)`（自我比較
     // 恆 0）→ 清單未排序 → **預設月份可能不是最新月**。
     final months = allTxs.map((t) => keyOf(t.occurredAt)).toSet().toList()
-      ..sort((a, b) => b.$1.compareTo(a.$1) != 0
-          ? b.$1.compareTo(a.$1)
-          : b.$2.compareTo(a.$2));
+      ..sort(
+        (a, b) => b.$1.compareTo(a.$1) != 0
+            ? b.$1.compareTo(a.$1)
+            : b.$2.compareTo(a.$2),
+      );
     final selected = _selected ?? (months.isEmpty ? null : months.first);
 
     final expenseTrend = <(int, int), int>{};
@@ -104,11 +113,14 @@ class _StatsPageState extends ConsumerState<StatsPage> {
       }
     }
     final trendKeys = {...expenseTrend.keys, ...incomeTrend.keys}.toList()
-      ..sort((a, b) => a.$1.compareTo(b.$1) != 0
-          ? a.$1.compareTo(b.$1)
-          : a.$2.compareTo(b.$2));
+      ..sort(
+        (a, b) => a.$1.compareTo(b.$1) != 0
+            ? a.$1.compareTo(b.$1)
+            : a.$2.compareTo(b.$2),
+      );
     final netTrend = {
-      for (final k in trendKeys) k: (incomeTrend[k] ?? 0) - (expenseTrend[k] ?? 0)
+      for (final k in trendKeys)
+        k: (incomeTrend[k] ?? 0) - (expenseTrend[k] ?? 0),
     };
     // 累計結餘（升冪累加；月份清單本身只含「有資料的月份」）。
     final cumulativeTrend = <(int, int), int>{};
@@ -154,26 +166,33 @@ class _StatsPageState extends ConsumerState<StatsPage> {
       if (_metric == StatsMetric.net || _metric == StatsMetric.cumulative) {
         // 淨額＝**當月**收支組成；累計結餘＝**至選定月為止**的收支組成。
         final inc = _metric == StatsMetric.cumulative ? cumIncome : incomeTotal;
-        final exp = _metric == StatsMetric.cumulative ? cumExpense : expenseTotal;
+        final exp = _metric == StatsMetric.cumulative
+            ? cumExpense
+            : expenseTotal;
         final sum = inc.abs() + exp.abs();
         String pct(int v) =>
             sum <= 0 ? '0.0' : (v.abs() * 100 / sum).toStringAsFixed(1);
         shares = [
           if (inc != 0)
             CategoryShare(
-                name: '收入',
-                amountMinor: inc.abs(),
-                percentText: pct(inc)),
+              name: '收入',
+              amountMinor: inc.abs(),
+              percentText: pct(inc),
+            ),
           if (exp != 0)
             CategoryShare(
-                name: '支出',
-                amountMinor: exp.abs(),
-                percentText: pct(exp)),
+              name: '支出',
+              amountMinor: exp.abs(),
+              percentText: pct(exp),
+            ),
         ]..sort((a, b) => b.amountMinor.compareTo(a.amountMinor));
         sharesTotal = sum;
       } else {
-        final r = svc.aggregateByMain(selected.$1, selected.$2,
-            kind: _metric == StatsMetric.income ? 'income' : 'expense');
+        final r = svc.aggregateByMain(
+          selected.$1,
+          selected.$2,
+          kind: _metric == StatsMetric.income ? 'income' : 'expense',
+        );
         shares = r.shares.where((s) => s.amountMinor > 0).toList();
         sharesTotal = r.totalMinor;
       }
@@ -192,84 +211,158 @@ class _StatsPageState extends ConsumerState<StatsPage> {
         ? donutColors[i]
         : statsPalette[i % statsPalette.length];
 
+    // ── 近 12 月總資產指數（PM 2026-11-30：基期＝12 個月前＝100，
+    // 累計指數——各月底總資產相對基期倍率，漲跌幅度一目了然）。
+    // 回推法：時點後之流入（income）扣除、流出（expense/repayment/儲值
+    // 轉入信用卡）加回；transfer 帳戶互轉＝總資產不變。
+    final masked = ref.watch(privacyMaskedProvider);
+    final accountsNow = ref
+        .watch(activeAccountsProvider)
+        .where((a) => !a.archived)
+        .toList();
+    final currentAssets = TotalsService(db).compute().assetsMinor;
+    int assetsAt(DateTime t) {
+      var assets = currentAssets;
+      for (final tx in allTxs) {
+        final d = DateTime.fromMillisecondsSinceEpoch(tx.occurredAt);
+        if (!d.isAfter(t)) continue;
+        switch (tx.kind) {
+          case 'income':
+            assets -= tx.amountMinor;
+          case 'expense' || 'repayment':
+            assets += tx.amountMinor;
+          case 'transfer':
+            final to = accountsNow
+                .where((a) => a.id == tx.toAccountId)
+                .firstOrNull;
+            if (to != null && to.type == 'credit') assets += tx.amountMinor;
+        }
+      }
+      return assets;
+    }
+
+    final now = DateTime.now();
+    final assetKeys = <(int, int)>[
+      for (var i = 11; i >= 0; i--)
+        () {
+          final d = DateTime(now.year, now.month - i);
+          return (d.year, d.month);
+        }(),
+    ];
+    final assetPoints = <(int, int), int>{
+      for (final k in assetKeys) k: assetsAt(DateTime(k.$1, k.$2 + 1)), // 該月月底
+    };
+    final assetBase = assetPoints[assetKeys.first] ?? 0;
+    double assetIndex(int assets) =>
+        assetBase == 0 ? 100 : assets * 100 / assetBase;
+
+    // 指數表：月對月漲跌（指數差；正值＝漲）。
+    String assetDelta(int i) {
+      final cur = assetIndex(assetPoints[assetKeys[i]] ?? 0);
+      final prev = assetIndex(assetPoints[assetKeys[i - 1]] ?? 0);
+      final d = cur - prev;
+      return '${d >= 0 ? '+' : '−'}${d.abs().toStringAsFixed(1)}';
+    }
+
+    Color assetDeltaColor(int i) {
+      final cur = assetIndex(assetPoints[assetKeys[i]] ?? 0);
+      final prev = assetIndex(assetPoints[assetKeys[i - 1]] ?? 0);
+      return cur >= prev ? tokens.success : tokens.danger;
+    }
+
     return Scaffold(
       appBar: AppBar(title: const Text('統計')),
       body: ListView(
         padding: const EdgeInsets.all(12),
         children: [
           // 月份列（11 雛型）：◀／月份框（含「期間（月份）」小字）／▶——皆外框。
-          Row(children: [
-            _MonthNavButton(
-              key: const Key('stats-month-prev'),
-              icon: Icons.chevron_left,
-              tooltip: '上個月',
-              onTap: () => _shiftMonth(-1),
-            ),
-            const SizedBox(width: 8),
-            Expanded(
-              child: PopupMenuButton<(int, int)>(
-                key: const Key('stats-month'),
-                tooltip: '選擇月份',
-                onSelected: (m) => setState(() => _selected = m),
-                itemBuilder: (_) => [
-                  for (final m in months)
-                    PopupMenuItem(value: m, child: Text('${m.$2}月')),
-                ],
-                child: _BorderedBox(
-                  padding:
-                      const EdgeInsets.symmetric(vertical: 6, horizontal: 12),
-                  child: Column(children: [
-                    Text(
-                        selected == null
-                            ? '—'
-                            : '${selected.$1}/${selected.$2.toString().padLeft(2, '0')}',
-                        style: const TextStyle(
-                            fontSize: 14, fontWeight: FontWeight.w700)),
-                    Text('期間（月份）',
-                        style: TextStyle(fontSize: 10, color: tokens.subText)),
-                  ]),
+          Row(
+            children: [
+              _MonthNavButton(
+                key: const Key('stats-month-prev'),
+                icon: Icons.chevron_left,
+                tooltip: '上個月',
+                onTap: () => _shiftMonth(-1),
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: PopupMenuButton<(int, int)>(
+                  key: const Key('stats-month'),
+                  tooltip: '選擇月份',
+                  onSelected: (m) => setState(() => _selected = m),
+                  itemBuilder: (_) => [
+                    for (final m in months)
+                      PopupMenuItem(value: m, child: Text('${m.$2}月')),
+                  ],
+                  child: _BorderedBox(
+                    padding: const EdgeInsets.symmetric(
+                      vertical: 6,
+                      horizontal: 12,
+                    ),
+                    child: Column(
+                      children: [
+                        Text(
+                          selected == null
+                              ? '—'
+                              : '${selected.$1}/${selected.$2.toString().padLeft(2, '0')}',
+                          style: const TextStyle(
+                            fontSize: 14,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                        Text(
+                          '期間（月份）',
+                          style: TextStyle(fontSize: 10, color: tokens.subText),
+                        ),
+                      ],
+                    ),
+                  ),
                 ),
               ),
-            ),
-            const SizedBox(width: 8),
-            _MonthNavButton(
-              key: const Key('stats-month-next'),
-              icon: Icons.chevron_right,
-              tooltip: '下個月',
-              onTap: () => _shiftMonth(1),
-            ),
-          ]),
+              const SizedBox(width: 8),
+              _MonthNavButton(
+                key: const Key('stats-month-next'),
+                icon: Icons.chevron_right,
+                tooltip: '下個月',
+                onTap: () => _shiftMonth(1),
+              ),
+            ],
+          ),
           const SizedBox(height: 12),
           if (selected != null) ...[
             // 三卡：支出／收入／淨額——**可點選切換**（PM 2026-10-27；選中＝primary 強調）。
-            Row(children: [
-              _SummaryCard(
+            Row(
+              children: [
+                _SummaryCard(
                   key: const Key('stats-metric-支出'),
                   label: '支出',
                   value: '-${fmt.format(expenseTotal)}',
                   color: tokens.danger,
                   selected: _metric == StatsMetric.expense,
-                  onTap: () => setState(() => _metric = StatsMetric.expense)),
-              const SizedBox(width: 8),
-              _SummaryCard(
+                  onTap: () => setState(() => _metric = StatsMetric.expense),
+                ),
+                const SizedBox(width: 8),
+                _SummaryCard(
                   key: const Key('stats-metric-收入'),
                   label: '收入',
                   value: '+${fmt.format(incomeTotal)}',
                   color: tokens.success,
                   selected: _metric == StatsMetric.income,
-                  onTap: () => setState(() => _metric = StatsMetric.income)),
-              const SizedBox(width: 8),
-              _SummaryCard(
+                  onTap: () => setState(() => _metric = StatsMetric.income),
+                ),
+                const SizedBox(width: 8),
+                _SummaryCard(
                   key: const Key('stats-metric-淨額'),
                   label: '淨額',
                   value: '${net < 0 ? '-' : ''}${fmt.format(net.abs())}',
                   color: net < 0 ? tokens.danger : tokens.success,
                   selected: _metric == StatsMetric.net,
-                  onTap: () => setState(() => _metric = StatsMetric.net)),
-              // 累計結餘（PM 2026-10-27：**2 個月以上**才出現）。
-              if (showCumulative) ...[
-                const SizedBox(width: 8),
-                _SummaryCard(
+                  onTap: () => setState(() => _metric = StatsMetric.net),
+                ),
+                // 累計結餘（PM 2026-10-27：**2 個月以上**才出現）。
+                if (showCumulative) ...[
+                  const SizedBox(width: 8),
+                  _SummaryCard(
                     key: const Key('stats-metric-累計結餘'),
                     label: '累計結餘',
                     value:
@@ -279,22 +372,22 @@ class _StatsPageState extends ConsumerState<StatsPage> {
                         : tokens.success,
                     selected: _metric == StatsMetric.cumulative,
                     onTap: () =>
-                        setState(() => _metric = StatsMetric.cumulative)),
+                        setState(() => _metric = StatsMetric.cumulative),
+                  ),
+                ],
               ],
-            ]),
+            ),
             const SizedBox(height: 12),
             if (shares.isNotEmpty)
               _Card(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text(
-                        switch (_metric) {
-                          StatsMetric.net => '收支組成（本月）',
-                          StatsMetric.cumulative => '收支組成（累計）',
-                          _ => '分類占比（本月）',
-                        },
-                        style: Theme.of(context).textTheme.labelLarge),
+                    Text(switch (_metric) {
+                      StatsMetric.net => '收支組成（本月）',
+                      StatsMetric.cumulative => '收支組成（累計）',
+                      _ => '分類占比（本月）',
+                    }, style: Theme.of(context).textTheme.labelLarge),
                     const SizedBox(height: 6),
                     // 甜甜圈：百分比以**引線**標於圈外（不壓扇區）；
                     // 淨額檢視＝圓心顯示「淨額」與其值。
@@ -321,40 +414,54 @@ class _StatsPageState extends ConsumerState<StatsPage> {
                     for (final (i, share) in shares.indexed)
                       Padding(
                         padding: const EdgeInsets.symmetric(vertical: 5),
-                        child: Row(children: [
-                          Container(
-                            width: 12,
-                            height: 12,
-                            decoration: BoxDecoration(
+                        child: Row(
+                          children: [
+                            Container(
+                              width: 12,
+                              height: 12,
+                              decoration: BoxDecoration(
                                 color: colorAt(i),
-                                borderRadius: BorderRadius.circular(3)),
-                          ),
-                          const SizedBox(width: 8),
-                          Expanded(
+                                borderRadius: BorderRadius.circular(3),
+                              ),
+                            ),
+                            const SizedBox(width: 8),
+                            Expanded(
                               child: Text(
-                                  '${share.name} ${share.percentText}%',
-                                  style: const TextStyle(fontSize: 12))),
-                          Text(fmt.format(share.amountMinor),
+                                '${share.name} ${share.percentText}%',
+                                style: const TextStyle(fontSize: 12),
+                              ),
+                            ),
+                            Text(
+                              fmt.format(share.amountMinor),
                               style: const TextStyle(
-                                  fontSize: 12, fontWeight: FontWeight.w700)),
-                        ]),
+                                fontSize: 12,
+                                fontWeight: FontWeight.w700,
+                              ),
+                            ),
+                          ],
+                        ),
                       ),
                   ],
                 ),
               )
             else
               _Card(
-                child: Text('本月無$_metricLabel資料',
-                    style: Theme.of(context).textTheme.labelLarge),
-              )
+                child: Text(
+                  '本月無$_metricLabel資料',
+                  style: Theme.of(context).textTheme.labelLarge,
+                ),
+              ),
           ] else
             // 空狀態（M7 UI 統整——無資料月份引導）。
             Padding(
               padding: const EdgeInsets.symmetric(vertical: 16),
               child: Column(
                 children: [
-                  Icon(Icons.query_stats_outlined,
-                      size: 40, color: Theme.of(context).colorScheme.outline),
+                  Icon(
+                    Icons.query_stats_outlined,
+                    size: 40,
+                    color: Theme.of(context).colorScheme.outline,
+                  ),
                   const SizedBox(height: 8),
                   const Text('尚無資料——記一筆後這裡會出現統計'),
                 ],
@@ -366,31 +473,97 @@ class _StatsPageState extends ConsumerState<StatsPage> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text('月趨勢（$_metricLabel）',
-                    style: Theme.of(context).textTheme.labelLarge),
+                Text(
+                  '月趨勢（$_metricLabel）',
+                  style: Theme.of(context).textTheme.labelLarge,
+                ),
                 if (trendKeys.length > statsTrendMonths)
-                  Text('僅顯示最近 $statsTrendMonths 個月（共 ${trendKeys.length} 個月）',
-                      style: TextStyle(fontSize: 10, color: tokens.subText)),
+                  Text(
+                    '僅顯示最近 $statsTrendMonths 個月（共 ${trendKeys.length} 個月）',
+                    style: TextStyle(fontSize: 10, color: tokens.subText),
+                  ),
                 if (windowKeys.isNotEmpty) ...[
                   const SizedBox(height: 6),
                   SizedBox(
                     height: 150,
                     child: _TrendBarChart(
-                        trendKeys: windowKeys,
-                        trend: trend,
-                        signed: composition),
+                      trendKeys: windowKeys,
+                      trend: trend,
+                      signed: composition,
+                    ),
                   ),
                 ],
                 for (final k in windowKeys)
                   Padding(
                     padding: const EdgeInsets.symmetric(vertical: 4),
-                    child: Row(children: [
-                      Icon(Icons.bar_chart, size: 16, color: tokens.subText),
-                      const SizedBox(width: 8),
-                      Text(
+                    child: Row(
+                      children: [
+                        Icon(Icons.bar_chart, size: 16, color: tokens.subText),
+                        const SizedBox(width: 8),
+                        Text(
                           '${k.$2}月 ${_signed(trend[k] ?? 0, _metric == StatsMetric.net, fmt)}',
-                          style: const TextStyle(fontSize: 12)),
-                    ]),
+                          style: const TextStyle(fontSize: 12),
+                        ),
+                      ],
+                    ),
+                  ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 12),
+          // 近 12 月總資產指數（PM 2026-11-30：累計指數——基期＝100）。
+          _Card(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  '近 12 月總資產指數',
+                  style: Theme.of(context).textTheme.labelLarge,
+                ),
+                Text(
+                  '基期：${assetKeys.first.$1 % 100}/${assetKeys.first.$2.toString().padLeft(2, '0')} = 100'
+                  '（指數＝各月底總資產 ÷ 基期 × 100）',
+                  style: TextStyle(fontSize: 10, color: tokens.subText),
+                ),
+                const SizedBox(height: 8),
+                Row(
+                  children: [
+                    _idxHead('月份', 3),
+                    _idxHead('總資產', 4),
+                    _idxHead('指數', 2),
+                    _idxHead('漲跌', 2),
+                  ],
+                ),
+                const Divider(height: 10),
+                for (var i = 0; i < assetKeys.length; i++)
+                  Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 3),
+                    child: Row(
+                      children: [
+                        // 短年份格式——避免與月份列「2026/10」全域 finder 撞名。
+                        _idxCell(
+                          '${assetKeys[i].$1 % 100}/'
+                          '${assetKeys[i].$2.toString().padLeft(2, '0')} 月',
+                          3,
+                        ),
+                        _idxCell(
+                          masked
+                              ? '●●●●'
+                              : fmt.format(assetPoints[assetKeys[i]] ?? 0),
+                          4,
+                        ),
+                        _idxCell(
+                          (assetIndex(assetPoints[assetKeys[i]] ?? 0))
+                              .toStringAsFixed(1),
+                          2,
+                        ),
+                        _idxCell(
+                          i == 0 ? '基期' : assetDelta(i),
+                          2,
+                          color: i == 0 ? tokens.subText : assetDeltaColor(i),
+                        ),
+                      ],
+                    ),
                   ),
               ],
             ),
@@ -400,19 +573,39 @@ class _StatsPageState extends ConsumerState<StatsPage> {
     );
   }
 
+  /// 指數表表頭（右對齊小字）。
+  static Widget _idxHead(String label, int flex) => Expanded(
+    flex: flex,
+    child: Text(
+      label,
+      textAlign: TextAlign.end,
+      style: TextStyle(fontSize: 10, color: Colors.grey.shade600),
+    ),
+  );
+
+  /// 指數表儲存格（右對齊；可選顏色）。
+  static Widget _idxCell(String text, int flex, {Color? color}) => Expanded(
+    flex: flex,
+    child: Text(
+      text,
+      textAlign: TextAlign.end,
+      style: TextStyle(fontSize: 12, color: color),
+    ),
+  );
+
   /// 趨勢列數值：淨額帶正負號（支出／收入為原值）。
-  static String _signed(int v, bool signed, NumberFormat fmt) => signed
-      ? '${v < 0 ? '-' : ''}${fmt.format(v.abs())}'
-      : fmt.format(v);
+  static String _signed(int v, bool signed, NumberFormat fmt) =>
+      signed ? '${v < 0 ? '-' : ''}${fmt.format(v.abs())}' : fmt.format(v);
 }
 
 /// 月份列左右鈕（11 雛型 `.mk`：白底圓角外框）。
 class _MonthNavButton extends StatelessWidget {
-  const _MonthNavButton(
-      {super.key,
-      required this.icon,
-      required this.tooltip,
-      required this.onTap});
+  const _MonthNavButton({
+    super.key,
+    required this.icon,
+    required this.tooltip,
+    required this.onTap,
+  });
 
   final IconData icon;
   final String tooltip;
@@ -429,8 +622,11 @@ class _MonthNavButton extends StatelessWidget {
           width: 36,
           height: 44,
           child: _BorderedBox(
-            child: Icon(icon,
-                size: 18, color: Theme.of(context).colorScheme.primary),
+            child: Icon(
+              icon,
+              size: 18,
+              color: Theme.of(context).colorScheme.primary,
+            ),
           ),
         ),
       ),
@@ -475,10 +671,10 @@ class _Card extends StatelessWidget {
         borderRadius: BorderRadius.circular(16),
         boxShadow: [
           BoxShadow(
-              color:
-                  Theme.of(context).colorScheme.shadow.withValues(alpha: 0.06),
-              blurRadius: 3,
-              offset: const Offset(0, 1)),
+            color: Theme.of(context).colorScheme.shadow.withValues(alpha: 0.06),
+            blurRadius: 3,
+            offset: const Offset(0, 1),
+          ),
         ],
       ),
       child: child,
@@ -517,26 +713,32 @@ class _SummaryCard extends StatelessWidget {
             color: selected ? scheme.primaryContainer : tokens.track,
             borderRadius: BorderRadius.circular(12),
             border: Border.all(
-                color: selected ? scheme.primary : scheme.outlineVariant,
-                width: selected ? 1.6 : 1),
+              color: selected ? scheme.primary : scheme.outlineVariant,
+              width: selected ? 1.6 : 1,
+            ),
           ),
-          child: Column(children: [
-            Text(label,
-                style: Theme.of(context)
-                    .textTheme
-                    .labelSmall
-                    ?.copyWith(
-                        color: selected ? scheme.primary : scheme.outline,
-                        fontWeight:
-                            selected ? FontWeight.w700 : FontWeight.normal)),
-            const SizedBox(height: 4),
-            FittedBox(
-                child: Text(value,
-                    style: TextStyle(
-                        fontSize: 15,
-                        fontWeight: FontWeight.w800,
-                        color: color))),
-          ]),
+          child: Column(
+            children: [
+              Text(
+                label,
+                style: Theme.of(context).textTheme.labelSmall?.copyWith(
+                  color: selected ? scheme.primary : scheme.outline,
+                  fontWeight: selected ? FontWeight.w700 : FontWeight.normal,
+                ),
+              ),
+              const SizedBox(height: 4),
+              FittedBox(
+                child: Text(
+                  value,
+                  style: TextStyle(
+                    fontSize: 15,
+                    fontWeight: FontWeight.w800,
+                    color: color,
+                  ),
+                ),
+              ),
+            ],
+          ),
         ),
       ),
     );
@@ -547,8 +749,11 @@ class _SummaryCard extends StatelessWidget {
 ///
 /// [signed]＝淨額檢視：可為**負值**（負值紅、設 0 基準線）。
 class _TrendBarChart extends StatelessWidget {
-  const _TrendBarChart(
-      {required this.trendKeys, required this.trend, this.signed = false});
+  const _TrendBarChart({
+    required this.trendKeys,
+    required this.trend,
+    this.signed = false,
+  });
 
   final List<(int, int)> trendKeys;
   final Map<(int, int), int> trend;
@@ -565,29 +770,36 @@ class _TrendBarChart extends StatelessWidget {
         maxY: maxV <= 0 ? 0 : maxV * 1.15,
         minY: minV < 0 ? minV * 1.15 : 0,
         gridData: FlGridData(
-            show: true,
-            drawVerticalLine: false,
-            getDrawingHorizontalLine: (v) => FlLine(
-                // 0 基準線（淨額可負）加粗。
-                color: (signed && v == 0)
-                    ? scheme.outline
-                    : scheme.outlineVariant.withValues(alpha: 0.4),
-                strokeWidth: (signed && v == 0) ? 1.4 : 1)),
+          show: true,
+          drawVerticalLine: false,
+          getDrawingHorizontalLine: (v) => FlLine(
+            // 0 基準線（淨額可負）加粗。
+            color: (signed && v == 0)
+                ? scheme.outline
+                : scheme.outlineVariant.withValues(alpha: 0.4),
+            strokeWidth: (signed && v == 0) ? 1.4 : 1,
+          ),
+        ),
         borderData: FlBorderData(show: false),
         barTouchData: BarTouchData(
           touchTooltipData: BarTouchTooltipData(
             getTooltipItem: (group, groupIndex, rod, rodIndex) =>
-                BarTooltipItem(fmtTrend(rod.toY),
-                    TextStyle(color: scheme.onSurface)),
+                BarTooltipItem(
+                  fmtTrend(rod.toY),
+                  TextStyle(color: scheme.onSurface),
+                ),
           ),
         ),
         titlesData: FlTitlesData(
-          leftTitles:
-              const AxisTitles(sideTitles: SideTitles(showTitles: false)),
-          rightTitles:
-              const AxisTitles(sideTitles: SideTitles(showTitles: false)),
-          topTitles:
-              const AxisTitles(sideTitles: SideTitles(showTitles: false)),
+          leftTitles: const AxisTitles(
+            sideTitles: SideTitles(showTitles: false),
+          ),
+          rightTitles: const AxisTitles(
+            sideTitles: SideTitles(showTitles: false),
+          ),
+          topTitles: const AxisTitles(
+            sideTitles: SideTitles(showTitles: false),
+          ),
           bottomTitles: AxisTitles(
             sideTitles: SideTitles(
               showTitles: true,
@@ -600,14 +812,15 @@ class _TrendBarChart extends StatelessWidget {
                 // 標籤稀疏化（PM 2026-10-27）：月數多時每隔 step 個月標一次，
                 // 避免 12 個月標籤擠成一團（其餘月份仍可由下方明細列辨識）。
                 final step = (trendKeys.length / 8).ceil();
-                if (step > 1 && i % step != 0 &&
-                    i != trendKeys.length - 1) {
+                if (step > 1 && i % step != 0 && i != trendKeys.length - 1) {
                   return const SizedBox.shrink();
                 }
                 return Padding(
                   padding: const EdgeInsets.only(top: 4),
-                  child: Text('${trendKeys[i].$2}月',
-                      style: Theme.of(context).textTheme.labelSmall),
+                  child: Text(
+                    '${trendKeys[i].$2}月',
+                    style: Theme.of(context).textTheme.labelSmall,
+                  ),
                 );
               },
             ),
@@ -624,8 +837,9 @@ class _TrendBarChart extends StatelessWidget {
                       ? AppTokens.of(context).danger
                       : statsPalette.first,
                   width: 18,
-                  borderRadius:
-                      const BorderRadius.vertical(top: Radius.circular(4)),
+                  borderRadius: const BorderRadius.vertical(
+                    top: Radius.circular(4),
+                  ),
                 ),
               ],
             ),
