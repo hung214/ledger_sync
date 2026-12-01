@@ -492,15 +492,80 @@ class _StatsPageState extends ConsumerState<StatsPage> {
                             ),
                           ),
                         )
-                      : _CumulativeLineChart(
-                          keys: cumKeys12,
-                          values: [
-                            for (final k in cumKeys12) cumulativeTrend[k] ?? 0,
+                      : Stack(
+                          children: [
+                            // **背景柱狀圖＝月淨額趨勢**（PM 2026-12-01）：
+                            // 綠＝當月淨流入、紅＝淨流出（淡色不搶戲）。
+                            Positioned.fill(
+                              child: BarChart(
+                                duration: Duration.zero,
+                                BarChartData(
+                                  alignment: BarChartAlignment.center,
+                                  minY: () {
+                                    final nets = [
+                                      for (final k in cumKeys12)
+                                        netTrend[k] ?? 0,
+                                    ];
+                                    final minN = nets.reduce(math.min);
+                                    return minN < 0 ? minN * 1.2 : 0.0;
+                                  }(),
+                                  maxY: () {
+                                    final nets = [
+                                      for (final k in cumKeys12)
+                                        netTrend[k] ?? 0,
+                                    ];
+                                    final maxN = nets.reduce(math.max);
+                                    return maxN <= 0 ? 100.0 : maxN * 1.2;
+                                  }(),
+                                  barGroups: [
+                                    for (var i = 0; i < cumKeys12.length; i++)
+                                      BarChartGroupData(
+                                        x: i,
+                                        barRods: [
+                                          BarChartRodData(
+                                            toY: (netTrend[cumKeys12[i]] ?? 0)
+                                                .toDouble(),
+                                            width: 16,
+                                            borderRadius:
+                                                const BorderRadius.vertical(
+                                                  top: Radius.circular(3),
+                                                ),
+                                            color:
+                                                (netTrend[cumKeys12[i]] ?? 0) >=
+                                                    0
+                                                ? tokens.success.withValues(
+                                                    alpha: 0.3,
+                                                  )
+                                                : tokens.danger.withValues(
+                                                    alpha: 0.3,
+                                                  ),
+                                          ),
+                                        ],
+                                      ),
+                                  ],
+                                  titlesData: const FlTitlesData(show: false),
+                                  gridData: const FlGridData(show: false),
+                                  borderData: FlBorderData(show: false),
+                                  barTouchData: BarTouchData(enabled: false),
+                                ),
+                              ),
+                            ),
+                            // 前景：累計結餘折線（選點互動）。
+                            Positioned.fill(
+                              child: _CumulativeLineChart(
+                                keys: cumKeys12,
+                                values: [
+                                  for (final k in cumKeys12)
+                                    cumulativeTrend[k] ?? 0,
+                                ],
+                                selectedIndex: _idxSelected,
+                                onSelect: (i) =>
+                                    setState(() => _idxSelected = i),
+                                masked: masked,
+                                fmt: fmt,
+                              ),
+                            ),
                           ],
-                          selectedIndex: _idxSelected,
-                          onSelect: (i) => setState(() => _idxSelected = i),
-                          masked: masked,
-                          fmt: fmt,
                         ),
                 ),
                 const SizedBox(height: 8),
@@ -753,6 +818,7 @@ class _TrendBarChart extends StatelessWidget {
     final maxV = values.isEmpty ? 0 : values.reduce(math.max);
     final minV = values.isEmpty ? 0 : values.reduce(math.min);
     return BarChart(
+      duration: Duration.zero, // 動畫關閉（低階裝置效能）
       BarChartData(
         maxY: maxV <= 0 ? 0 : maxV * 1.15,
         minY: minV < 0 ? minV * 1.15 : 0,
@@ -869,6 +935,9 @@ class _CumulativeLineChart extends StatelessWidget {
     final minV = values.isEmpty ? 0 : values.reduce(math.min);
     final maxV = values.isEmpty ? 0 : values.reduce(math.max);
     return LineChart(
+      // **動畫關閉**（fl_chart 預設隱式動畫＝每次重建重播——紅米等
+      // 低階裝置效能殺手；PM 2026-12-01「效能很差」）。
+      duration: Duration.zero,
       LineChartData(
         minY: minV < 0 ? minV * 1.15 : 0,
         maxY: maxV <= 0 ? 100 : maxV * 1.15,
@@ -892,10 +961,7 @@ class _CumulativeLineChart extends StatelessWidget {
                     : scheme.primary.withValues(alpha: 0.7),
               ),
             ),
-            belowBarData: BarAreaData(
-              show: true,
-              color: scheme.primary.withValues(alpha: 0.08),
-            ),
+            belowBarData: BarAreaData(show: false),
           ),
         ],
         lineTouchData: LineTouchData(
