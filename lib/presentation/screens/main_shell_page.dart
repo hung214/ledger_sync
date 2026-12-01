@@ -346,7 +346,7 @@ class _DesktopSideNav extends ConsumerWidget {
           Padding(
             padding: const EdgeInsets.symmetric(horizontal: 8),
             child: Text(
-              'v$appVersion · 本地優先\n${synced ? '已連結：Google Drive' : '雲端未設定'}',
+              'V$appVersion · 本地優先\n${synced ? '已連結：Google Drive' : '雲端未設定'}',
               style: const TextStyle(
                 fontSize: 10,
                 color: Color(0xFFCFE3E1),

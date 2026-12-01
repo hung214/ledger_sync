@@ -75,7 +75,10 @@ class _OverviewPageState extends ConsumerState<OverviewPage> {
     const calc = BalanceCalculator();
     final db = ref.watch(dbProvider);
     final evaluator = BudgetEvaluator(db);
-    final goal = evaluator.incomeGoalStatus();
+    // 切換月份（PM 2026-11-30）：收入目標與預算摘要跟著 _month 切換
+    // （BudgetEvaluator 本就支援 month 參數——總覽原先未傳）。
+    final monthDate = DateTime(_month.$1, _month.$2);
+    final goal = evaluator.incomeGoalStatus(month: monthDate);
     final monthly = MonthlyStatsService(db);
     final masked = ref.watch(privacyMaskedProvider);
     final fmt = NumberFormat('#,###');
@@ -226,7 +229,9 @@ class _OverviewPageState extends ConsumerState<OverviewPage> {
                       // ⚠ 門檻警示（≥80% 琥珀／超支紅——AC-05）。
                       name: db.categoryName(b.categoryId!) ?? '分類預算',
                       usageMinor:
-                          evaluator.categoryUsage(b.categoryId!)?.totalMinor ??
+                          evaluator
+                              .categoryUsage(b.categoryId!, month: monthDate)
+                              ?.totalMinor ??
                           0,
                       amountMinor: b.amountMinor,
                     ),
@@ -335,7 +340,7 @@ class _OverviewPageState extends ConsumerState<OverviewPage> {
             padding: const EdgeInsets.only(top: 24, bottom: 8),
             child: Center(
               child: Text(
-                'LedgerSync v$appVersion',
+                'LedgerSync V$appVersion',
                 style: Theme.of(context).textTheme.bodySmall,
               ),
             ),
