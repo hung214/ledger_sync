@@ -3,6 +3,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
 
+import '../../../application/categories/category_service.dart';
 import '../../../application/providers.dart';
 import '../../../application/transactions/delete_transaction_use_case.dart';
 import '../../../application/transactions/update_transaction_use_case.dart';
@@ -205,18 +206,90 @@ class _TxEditSheetState extends ConsumerState<_TxEditSheet> {
       kind: kind,
       selectedId: split ? null : _categoryId,
     );
-    if (pick is! CategoryPicked) return;
-    setState(() {
-      if (split) {
-        if (index == 0) {
-          _splitCat0 = pick.categoryId;
+    switch (pick) {
+      case CategoryPicked(:final categoryId):
+        setState(() {
+          if (split) {
+            if (index == 0) {
+              _splitCat0 = categoryId;
+            } else {
+              _splitCat1 = categoryId;
+            }
+          } else {
+            _categoryId = categoryId;
+          }
+        });
+      case CategoryAddRequested(:final asSub, :final parentId):
+        // **彈窗「＋新增主類別／子類別」**（PM 2026-12-04 修復：原忽略
+        // CategoryAddRequested＝按鈕無反應）——即建即選，快記頁同款。
+        await _quickAddCategory(
+          asSub: asSub,
+          parentId: parentId,
+          kind: kind,
+          split: split,
+          index: index,
+        );
+      case null:
+        break; // 取消
+    }
+  }
+
+  /// 分類即時新增（彈窗「＋」）：名稱即建、重名走 CategoryService 拒絕
+  /// 提示；建立後**立即選取**到本次編輯的分類欄（快記頁同款互動）。
+  Future<void> _quickAddCategory({
+    required bool asSub,
+    String? parentId,
+    required String kind,
+    required bool split,
+    required int index,
+  }) async {
+    if (asSub && parentId == null) return; // 無選中主類別不可加子分類
+    final ctrl = TextEditingController();
+    final name = await showDialog<String>(
+      context: context,
+      builder: (dialogCtx) => AlertDialog(
+        title: Text(asSub ? '新增子分類' : '新增主類別'),
+        content: TextField(
+          key: const Key('tx-add-category-name'),
+          controller: ctrl,
+          autofocus: true,
+          decoration: const InputDecoration(labelText: '分類名稱'),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(dialogCtx).pop(),
+            child: const Text('取消'),
+          ),
+          FilledButton(
+            key: const Key('tx-add-category-save'),
+            onPressed: () => Navigator.of(dialogCtx).pop(ctrl.text.trim()),
+            child: const Text('建立'),
+          ),
+        ],
+      ),
+    );
+    if (name == null || name.isEmpty) return;
+    try {
+      final row = CategoryService(ref.read(dbProvider))
+          .create(kind: kind, name: name, parentId: parentId);
+      ref.refreshAllData();
+      setState(() {
+        if (split) {
+          if (index == 0) {
+            _splitCat0 = row.id;
+          } else {
+            _splitCat1 = row.id;
+          }
         } else {
-          _splitCat1 = pick.categoryId;
+          _categoryId = row.id;
         }
-      } else {
-        _categoryId = pick.categoryId;
+      });
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text('$e')));
       }
-    });
+    }
   }
 
   String _catName(String? id) {
