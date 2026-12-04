@@ -375,6 +375,15 @@ class _InvoiceCameraScanPageState extends ConsumerState<InvoiceCameraScanPage>
         // iPhone：系統相機開啟＝真背景（hidden/paused）→本頁已停軌；
         // 返回後此處重啟（resumed 因 _handling 跳過——由本流程接手）。
         await _startCamera();
+      } else if (!kIsWeb && !_cameraStarted && mounted) {
+        // **native 相簿掃描回來的重啟**（PM 2026-12-05 全版本同步 PWA——
+        // 30n 只修 web-Android）：native Android 開系統檔案選擇器＝另一
+        // Activity→App hidden/paused→本頁生命週期已停軌；返回後 resumed
+        // 被 _handling 擋、finally 原本只處理 web→相機凍結。此處帶重試
+        // 重啟（_resumeCameraAfterPhoto；stabilizer 於 native＝stub）。
+        // iOS/macOS/Windows 檔案選擇器＝暫態（_cameraStarted 仍 true）
+        // →自然跳過（暫態不停軌慣例）。
+        await _resumeCameraAfterPhoto();
       }
       if (_handling && mounted) setState(() => _handling = false);
     }
