@@ -120,7 +120,9 @@ void main() {
         "INSERT INTO statements (id,account_id,period_start,period_end,statement_date,"
         "due_date,total_minor,paid_minor,status,overdue_notified,created_at,updated_at,hlc) "
         "VALUES ('s-1','a-card',1750000000000,1752000000000,1753000000000,"
-        "1796000000000,500000,200000,'partial',0,1,1,'0.t')");
+        // due_date＝固定遠期（2027）——部分繳徽章驗證需 due 未過；
+        // 曾寫死 1796000000000（=2026-11-30）→跨過該時刻徽章變「逾期」＝測試變紅
+        "1830000000000,500000,200000,'partial',0,1,1,'0.t')");
     // 未來分期扣款 2 筆
     db.select(
         "INSERT INTO transactions (id,kind,amount_minor,currency,account_id,"
