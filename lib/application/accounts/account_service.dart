@@ -86,6 +86,23 @@ class AccountService {
   AccountRow archive(String id, {bool archived = true}) =>
       update(id, archived: archived);
 
+  /// 帳戶排序（帳戶管理長按拖曳；PM 2026-12-04）：[orderedIds]＝完整新順序
+  /// （全部帳戶之 id）。sort_order 連續化＝索引值；**未變更者不寫 op**
+  /// （避免無謂同步——CategoryService.applyOrder 同款）。明細頁帳戶
+  /// chips／總覽／快記之帳戶順序皆跟隨此排序（allAccounts ORDER BY）。
+  void applyOrder(List<String> orderedIds) {
+    final nowMs = Clock.now().millisecondsSinceEpoch;
+    final items = <(AccountRow, OplogRow)>[];
+    for (var i = 0; i < orderedIds.length; i++) {
+      final row = _find(orderedIds[i]);
+      if (row.sortOrder == i) continue; // 未變更不寫 op
+      final hlc = Hlc.now(deviceId).toString();
+      final updated = row.copyWith(sortOrder: i, updatedAt: nowMs, hlc: hlc);
+      items.add((updated, _op(updated, hlc)));
+    }
+    if (items.isNotEmpty) _db.reorderAccountsWithOplog(items);
+  }
+
   /// 刪除帳戶（FR-A2 把關）：**信用卡未繳 > 0 → 拋
   /// [AccountInUseException]（提示改為封存）**；否則實體刪除＋oplog。
   /// 刪除帳戶＋**連動軟刪其相關交易**（PM 2026-11-19：孤兒交易會讓
@@ -139,10 +156,8 @@ class AccountService {
   List<AccountRow> all() => _db.allAccounts();
 
   /// 計入合併統計之活躍帳戶（FR-A6：`includeInTotals && !archived`）。
-  List<AccountRow> includedInTotals() => _db
-      .allAccounts()
-      .where((a) => a.includeInTotals && !a.archived)
-      .toList();
+  List<AccountRow> includedInTotals() =>
+      _db.allAccounts().where((a) => a.includeInTotals && !a.archived).toList();
 
   AccountRow _find(String id) {
     for (final a in _db.allAccounts()) {
@@ -152,10 +167,10 @@ class AccountService {
   }
 
   OplogRow _op(AccountRow row, String hlc) => OplogRow(
-        entity: 'accounts',
-        entityId: row.id,
-        hlc: hlc,
-        payload: jsonEncode(row.toSnapshot()),
-        packedSeq: null,
-      );
+    entity: 'accounts',
+    entityId: row.id,
+    hlc: hlc,
+    payload: jsonEncode(row.toSnapshot()),
+    packedSeq: null,
+  );
 }
