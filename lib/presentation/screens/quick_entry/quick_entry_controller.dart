@@ -240,43 +240,21 @@ class QuickEntryController extends AutoDisposeNotifier<QuickEntryState> {
     );
     if (mode == QuickEntryMode.repay) {
       // **繳卡費初始化**（T77，PM 2026-11-24）：目標卡片＝首張信用卡
-      // （單卡自動選）；扣款帳戶＝linked_account_id ?: 首個非信用卡；
-      // **金額預設＝未繳合計**（creditUnpaidTotal，可改）；分類/商家清空。
-      final db = ref.read(dbProvider);
+      // （單卡自動選）；扣款帳戶／金額（未繳合計）由 _applyRepayCard 帶入。
       final cards = ref
           .read(activeAccountsProvider)
           .where((a) => a.type == 'credit' && !a.archived)
           .toList();
-      final card = cards.isEmpty ? null : cards.first;
-      final calc = const BalanceCalculator();
-      String? fromId;
-      AccountRow? fromRow;
-      if (card != null) {
-        fromId = db.creditCardDetail(card.id)?.linkedAccountId;
-        fromId ??= ref
-            .read(activeAccountsProvider)
-            .where((a) => a.type != 'credit' && !a.archived)
-            .map((a) => a.id)
-            .firstOrNull;
-        if (fromId != null) {
-          for (final a in ref.read(activeAccountsProvider)) {
-            if (a.id == fromId) fromRow = a;
-          }
-        }
+      if (cards.isNotEmpty) {
+        _applyRepayCard(cards.first);
+      } else {
+        state = state.copyWith(
+          toAccount: null,
+          clearCategory: true,
+          merchant: '',
+          amount: '',
+        );
       }
-      final unpaid = card == null
-          ? 0
-          : calc.creditUnpaidTotal(
-              card: _accountEntity(card),
-              txs: db.allTransactions().map(txEntity),
-            );
-      state = state.copyWith(
-        toAccount: card,
-        account: fromRow,
-        clearCategory: true,
-        merchant: '',
-        amount: unpaid > 0 ? '$unpaid' : '',
-      );
       return;
     }
     if (mode != QuickEntryMode.transfer) {
@@ -285,13 +263,53 @@ class QuickEntryController extends AutoDisposeNotifier<QuickEntryState> {
     }
   }
 
+  /// 繳卡費：套用目標卡片（PM 2026-11-30）——扣款帳戶＝該卡
+  /// linked_account_id ?: 首個非信用卡；**金額＝該卡未繳合計**
+  /// （creditUnpaidTotal，可改）；分類/商家清空。
+  /// 切換卡片時亦呼叫（先前只切卡不更新金額＝帶入首卡金額的 bug）。
+  void _applyRepayCard(AccountRow card) {
+    final db = ref.read(dbProvider);
+    final calc = const BalanceCalculator();
+    String? fromId = db.creditCardDetail(card.id)?.linkedAccountId;
+    fromId ??= ref
+        .read(activeAccountsProvider)
+        .where((a) => a.type != 'credit' && !a.archived)
+        .map((a) => a.id)
+        .firstOrNull;
+    AccountRow? fromRow;
+    if (fromId != null) {
+      for (final a in ref.read(activeAccountsProvider)) {
+        if (a.id == fromId) fromRow = a;
+      }
+    }
+    final unpaid = calc.creditUnpaidTotal(
+      card: _accountEntity(card),
+      txs: db.allTransactions().map(txEntity),
+    );
+    state = state.copyWith(
+      toAccount: card,
+      account: fromRow,
+      clearCategory: true,
+      merchant: '',
+      amount: unpaid > 0 ? '$unpaid' : '',
+      phase: QuickEntryPhase.inputting,
+    );
+  }
+
   void selectToAccountById(String? id) {
     if (id == null) return;
     for (final a in ref.read(activeAccountsProvider)) {
-      if (a.id == id && a.id != state.account?.id) {
-        state = state.copyWith(toAccount: a, phase: QuickEntryPhase.inputting);
+      if (a.id != id) continue;
+      // 繳卡費切卡：扣款帳戶＋**該卡未繳金額**同步（PM 2026-11-30）。
+      if (state.mode == QuickEntryMode.repay && a.type == 'credit') {
+        if (state.toAccount?.id == a.id) return; // 同卡——不重設使用者金額
+        _applyRepayCard(a);
         return;
       }
+      if (a.id != state.account?.id) {
+        state = state.copyWith(toAccount: a, phase: QuickEntryPhase.inputting);
+      }
+      return;
     }
   }
 

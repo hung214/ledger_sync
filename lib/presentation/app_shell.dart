@@ -82,7 +82,7 @@ class _AppShellState extends ConsumerState<AppShell> {
     final themeMode = ref.watch(themeModeProvider);
     return MaterialApp(
       navigatorKey: _navKey,
-      title: appVersion == 'dev' ? 'LedgerSync' : 'LedgerSync v$appVersion',
+      title: appVersion == 'dev' ? 'LedgerSync' : 'LedgerSync V$appVersion',
       theme: buildAppTheme(Brightness.light),
       darkTheme: buildAppTheme(Brightness.dark),
       themeMode: themeMode,

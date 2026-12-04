@@ -6,6 +6,12 @@
 > 歷史演進（T85~T93）：`specs/plan/pwaCmara.md`（相機黑畫面全記錄）＋
 > `session.md`／`session-todo.md`（逐批決策）。
 
+> **⚠️ 已被取代（2026-11-29）**：本文件描述之自製管線（getUserMedia＋
+> zxing2 逐幀解碼＋T93 狀態機）已整批退役——PM 獨立專案 camara_QR
+> 實測成功後**全平台改用 mobile_scanner 統一掃描**（見
+> `InvoiceCameraScanPage`／`InvoiceParser`）。本文件保留為歷史參照
+> （§5 已知坑／§4 平台差異仍具價值）。
+
 ---
 
 ## 1. 管線總覽（PWA web 路徑為主）

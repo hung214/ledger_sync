@@ -10,6 +10,7 @@ import '../../../application/lock/lock_fe_state.dart';
 import '../../../application/providers.dart';
 import '../../../application/stats/monthly_stats_service.dart';
 import '../../../application/accounts/totals_service.dart';
+import '../../../core/clock.dart';
 import '../../../core/version.dart';
 import '../../../domain/entities/transaction.dart';
 import '../../../domain/services/balance_calculator.dart';
@@ -29,17 +30,55 @@ import '../settings/settings_hub_page.dart';
 /// 相容性（FE 斷言紅線）：`privacy-toggle`／`scan-entry`／`app-settings`
 /// key、帳戶列 `find.text('餘額 N')`（唯一）、帳戶名可點（f04 進信用卡）、
 /// 遮蔽時**全部金額** `●●●●`。
-class OverviewPage extends ConsumerWidget {
+class OverviewPage extends ConsumerStatefulWidget {
   const OverviewPage({super.key});
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<OverviewPage> createState() => _OverviewPageState();
+}
+
+/// 總覽頁（PM 2026-11-30：收支面板**切換月份**——面板左右滑動＝上月/下月，
+/// 連點兩下＝月份選擇器）。
+class _OverviewPageState extends ConsumerState<OverviewPage> {
+  /// 顯示月份（預設＝本月）。
+  (int, int) _month = () {
+    final now = Clock.now();
+    return (now.year, now.month);
+  }();
+
+  void _shiftMonth(int delta) {
+    final (y, m) = _month;
+    final d = DateTime(y, m + delta);
+    setState(() => _month = (d.year, d.month));
+  }
+
+  /// 雙擊：回到本月（PM 2026-11-30）。
+  void _backToCurrentMonth() {
+    final now = Clock.now();
+    setState(() => _month = (now.year, now.month));
+  }
+
+  /// 月份選擇器（長按收支面板開啟——年 ◀▶＋12 月格）。
+  Future<void> _pickMonth() async {
+    final picked = await showDialog<(int, int)>(
+      context: context,
+      builder: (dialogContext) => _MonthPickerDialog(initial: _month),
+    );
+    if (picked != null) setState(() => _month = picked);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final ref = this.ref;
     final accounts = ref.watch(activeAccountsProvider);
     final txs = ref.watch(ledgerProvider).map(txEntity).toList();
     const calc = BalanceCalculator();
     final db = ref.watch(dbProvider);
     final evaluator = BudgetEvaluator(db);
-    final goal = evaluator.incomeGoalStatus();
+    // 切換月份（PM 2026-11-30）：收入目標與預算摘要跟著 _month 切換
+    // （BudgetEvaluator 本就支援 month 參數——總覽原先未傳）。
+    final monthDate = DateTime(_month.$1, _month.$2);
+    final goal = evaluator.incomeGoalStatus(month: monthDate);
     final monthly = MonthlyStatsService(db);
     final masked = ref.watch(privacyMaskedProvider);
     final fmt = NumberFormat('#,###');
@@ -51,14 +90,11 @@ class OverviewPage extends ConsumerWidget {
     String signed(int minor, {required bool minus}) =>
         masked ? '●●●●' : '${minus ? '−' : '+'}${fmt.format(minor)}';
 
-    final expense = monthly.expenseMinorThisMonth();
-    final income = monthly.incomeMinorThisMonth();
     final asset = totals.assetsMinor;
     final liability = totals.liabilitiesMinor;
     final recent = [...txs]
       ..sort((a, b) => b.occurredAt.compareTo(a.occurredAt));
 
-    final now = DateTime.now();
     final primary = <Widget>[
       if (accounts.isEmpty)
         const _Section(
@@ -71,25 +107,57 @@ class OverviewPage extends ConsumerWidget {
           ),
         ),
       _Section(
-        title: '本月收支（${now.month} 月）',
-        child: Column(
-          children: [
-            // 標籤帶「本月」前綴——避免與明細語意斷言（F02「儲值不顯示『支出』」）
-            // 之全域文字比對衝突（IndexedStack 會同時建入所有分頁）。
-            _MoneyRow(
-              label: '本月支出',
-              value: signed(expense, minus: true),
-              color: tokens.danger,
-            ),
-            const SizedBox(height: 6),
-            _MoneyRow(
-              label: '本月收入',
-              value: signed(income, minus: false),
-              color: tokens.success,
-            ),
-            const SizedBox(height: 6),
-            _MoneyRow(label: '結餘', value: money(income - expense)),
-          ],
+        title: '${_month.$1} 年 ${_month.$2} 月收支',
+        trailing: const Icon(Icons.unfold_more, size: 16),
+        child: GestureDetector(
+          // **左右滑動切月**（PM 2026-11-30）：向左＝上月、向右＝下月；
+          // **連點兩下**＝月份選擇器。
+          onHorizontalDragEnd: (details) {
+            final v = details.primaryVelocity ?? 0;
+            // 向左滑＝下個月、向右滑＝上個月（PM 2026-11-30 調整）。
+            if (v < -120) _shiftMonth(1);
+            if (v > 120) _shiftMonth(-1);
+          },
+          onDoubleTap: _backToCurrentMonth,
+          onLongPress: _pickMonth,
+          behavior: HitTestBehavior.opaque,
+          child: Column(
+            children: [
+              // 標籤帶月份前綴——避免與明細語意斷言（F02「儲值不顯示『支出』」）
+              // 之全域文字比對衝突（IndexedStack 會同時建入所有分頁）。
+              _MoneyRow(
+                label: '${_month.$2} 月支出',
+                value: signed(
+                  monthly.expenseMinorFor(_month.$1, _month.$2),
+                  minus: true,
+                ),
+                color: tokens.danger,
+              ),
+              const SizedBox(height: 6),
+              _MoneyRow(
+                label: '${_month.$2} 月收入',
+                value: signed(
+                  monthly.incomeMinorFor(_month.$1, _month.$2),
+                  minus: false,
+                ),
+                color: tokens.success,
+              ),
+              const SizedBox(height: 6),
+              _MoneyRow(
+                label: '結餘',
+                value: money(
+                  monthly.incomeMinorFor(_month.$1, _month.$2) -
+                      monthly.expenseMinorFor(_month.$1, _month.$2),
+                ),
+              ),
+              const SizedBox(height: 4),
+              Text(
+                '← 右滑上月 · 左滑下月 · 雙擊回本月 · 長按選月份 →',
+                style: Theme.of(context).textTheme.bodySmall
+                    ?.copyWith(color: Theme.of(context).colorScheme.outline),
+              ),
+            ],
+          ),
         ),
       ),
       const SizedBox(height: 8),
@@ -161,7 +229,9 @@ class OverviewPage extends ConsumerWidget {
                       // ⚠ 門檻警示（≥80% 琥珀／超支紅——AC-05）。
                       name: db.categoryName(b.categoryId!) ?? '分類預算',
                       usageMinor:
-                          evaluator.categoryUsage(b.categoryId!)?.totalMinor ??
+                          evaluator
+                              .categoryUsage(b.categoryId!, month: monthDate)
+                              ?.totalMinor ??
                           0,
                       amountMinor: b.amountMinor,
                     ),
@@ -270,7 +340,7 @@ class OverviewPage extends ConsumerWidget {
             padding: const EdgeInsets.only(top: 24, bottom: 8),
             child: Center(
               child: Text(
-                'LedgerSync v$appVersion',
+                'LedgerSync V$appVersion',
                 style: Theme.of(context).textTheme.bodySmall,
               ),
             ),
@@ -689,3 +759,113 @@ IconData _accountIcon(String type) => switch (type) {
   'ewallet' => Icons.contactless_outlined,
   _ => Icons.account_balance_wallet_outlined,
 };
+
+/// 月份選擇器（雙擊收支面板開啟——年 ◀▶＋12 月格；PM 2026-11-30）。
+class _MonthPickerDialog extends StatefulWidget {
+  const _MonthPickerDialog({required this.initial});
+
+  final (int, int) initial;
+
+  @override
+  State<_MonthPickerDialog> createState() => _MonthPickerDialogState();
+}
+
+class _MonthPickerDialogState extends State<_MonthPickerDialog> {
+  late final int _year;
+  late final int _selectedMonth;
+
+  @override
+  void initState() {
+    super.initState();
+    _year = widget.initial.$1;
+    _selectedMonth = widget.initial.$2;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final now = DateTime.now();
+    return AlertDialog(
+      title: Row(
+        children: [
+          IconButton(
+            icon: const Icon(Icons.chevron_left),
+            onPressed: () => setState(() => _year--),
+          ),
+          Expanded(
+            child: DropdownButton<int>(
+              value: _year,
+              isExpanded: true,
+              underline: const SizedBox(),
+              alignment: Alignment.center,
+              items: [
+                for (var y = now.year - 4; y <= now.year + 1; y++)
+                  DropdownMenuItem(
+                    value: y,
+                    child: Text(
+                      '$y 年',
+                      textAlign: TextAlign.center,
+                      style: Theme.of(context).textTheme.titleMedium,
+                    ),
+                  ),
+              ],
+              onChanged: (y) {
+                if (y != null) setState(() => _year = y);
+              },
+            ),
+          ),
+          IconButton(
+            icon: const Icon(Icons.chevron_right),
+            onPressed: () => setState(() => _year++),
+          ),
+        ],
+      ),
+      content: SizedBox(
+        width: 260,
+        child: GridView.count(
+          crossAxisCount: 4,
+          shrinkWrap: true,
+          childAspectRatio: 1.35,
+          mainAxisSpacing: 6,
+          crossAxisSpacing: 6,
+          children: [
+            for (var m = 1; m <= 12; m++)
+              OutlinedButton(
+                style: OutlinedButton.styleFrom(
+                  padding: EdgeInsets.zero,
+                  side: BorderSide(
+                    color: m == _selectedMonth
+                        ? Theme.of(context).colorScheme.primary
+                        : Theme.of(context).colorScheme.outline
+                              .withValues(alpha: 0.4),
+                  ),
+                  backgroundColor: m == _selectedMonth
+                      ? Theme.of(context).colorScheme.primaryContainer
+                      : null,
+                ),
+                onPressed: () => Navigator.of(context).pop((_year, m)),
+                child: Text(
+                  '$m',
+                  textAlign: TextAlign.center,
+                  style: TextStyle(
+                    fontSize: 14,
+                    fontWeight: m == _selectedMonth
+                        ? FontWeight.w700
+                        : FontWeight.w400,
+                    color: m == _selectedMonth
+                        ? Theme.of(context).colorScheme.primary
+                        : Theme.of(context).colorScheme.onSurface,
+                  ),
+                ),
+              ),
+          ],
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.of(context).pop(),
+          child: const Text('取消'),
+        ),
+      ],
+    );
+  }
+}

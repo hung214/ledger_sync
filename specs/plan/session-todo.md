@@ -34,6 +34,14 @@
 
 - [x] **CSV 匯入 RFC 4180**（匯出↔匯入筆數錯亂——多行備註引號欄位
   被物理行切割；round-trip 測試含多行/逗號/引號）
+- [x] **掃描/解析層改 camara_QR 方案**（PM 2026-11-29 獨立專案實測成功）：
+  全平台統一 mobile_scanner 即時相機掃描（web PWA/iPhone/Android 同頁）；
+  解析改 InvoiceParser（編碼參數還原 Big5/Base64＋嚴格三碼一組）；
+  備註**全平台同款**（發票號＋消費明細——iOS 分流移除）；
+  **紙本發票功能整批移除**（模式/一維條碼/OCR 匯入）；
+  舊自製管線退役（web_camera_scan/camera_stream/scan_policy/scan_box_mapper/
+  tw_ein_parse/scan_platform/pending_scan_nav/InvoiceQrParser/InvoiceDetailCodec）；
+  311 測試全綠
 - [x] **made2 移除＋iOS 備註只放發票號**（PM 2026-11-28 裁決：繁中亂碼
   iOS web 層無法還原——Apple 偵測器不回位元組；Android ML Kit 正常＝
   平台分流）
