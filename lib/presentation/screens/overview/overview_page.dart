@@ -8,15 +8,18 @@ import 'package:intl/intl.dart';
 import '../../../application/budgets/budget_evaluator.dart';
 import '../../../application/lock/lock_fe_state.dart';
 import '../../../application/providers.dart';
+import '../../../application/scan/scan_state.dart';
 import '../../../application/stats/monthly_stats_service.dart';
 import '../../../application/accounts/totals_service.dart';
 import '../../../core/clock.dart';
 import '../../../core/version.dart';
-import '../../../domain/entities/transaction.dart';
+import '../../../data/sqlite/app_database.dart';
 import '../../../domain/services/balance_calculator.dart';
+import '../../category_display.dart';
 import '../../theme/app_theme.dart';
 import '../credit_card/credit_card_page.dart';
 import '../demo/demo_gallery_page.dart';
+import '../ledger/ledger_page.dart';
 import '../scan/scan_page.dart';
 import '../settings/settings_hub_page.dart';
 
@@ -30,6 +33,10 @@ import '../settings/settings_hub_page.dart';
 /// 相容性（FE 斷言紅線）：`privacy-toggle`／`scan-entry`／`app-settings`
 /// key、帳戶列 `find.text('餘額 N')`（唯一）、帳戶名可點（f04 進信用卡）、
 /// 遮蔽時**全部金額** `●●●●`。
+///
+/// **最近交易（PM 2026-12-04）**：與明細頁**同一顆 [TxTile]**——標題＝分類、
+/// 副標＝`日期時間 · 帳戶[ · 商家][ · 備註][ · 標籤]`、分類 emoji 圓、
+/// 金額色規同明細（原自製列＝商家/類別擇一標題、無備註，已退役）。
 class OverviewPage extends ConsumerStatefulWidget {
   const OverviewPage({super.key});
 
@@ -92,8 +99,40 @@ class _OverviewPageState extends ConsumerState<OverviewPage> {
 
     final asset = totals.assetsMinor;
     final liability = totals.liabilitiesMinor;
-    final recent = [...txs]
-      ..sort((a, b) => b.occurredAt.compareTo(a.occurredAt));
+    // 最近交易（PM 2026-12-04）：**與明細頁同一顆 TxTile**——原自製列
+    // （標題＝商家/類別擇一、無備註）與明細顯示不一致。ledgerProvider 已
+    // 濾刪除＋occurred_at 降冪；索引與明細 tileFor 同款（帳戶名／分類圖示
+    // 跟隨主類別／附件 📷）。
+    final recentTop = ref.watch(ledgerProvider).take(3).toList();
+    final accountById = {for (final a in accounts) a.id: a};
+    final catById = {
+      for (final c in db.categoriesByKind('expense')) c.id: c,
+      for (final c in db.categoriesByKind('income')) c.id: c,
+    };
+    String? iconOf(String? categoryId) {
+      final c = categoryId == null ? null : catById[categoryId];
+      return c == null ? null : categoryEmojiOf(c, byId: catById);
+    }
+
+    final attachmentTxIds = ref.watch(attachmentTxIdsProvider);
+    TxTile recentTileFor(TxRow r) => TxTile(
+      tx: r,
+      accountName: accountById[r.accountId]?.name ?? '',
+      toAccount: r.toAccountId == null ? null : accountById[r.toAccountId!],
+      categoryName: r.kind == 'repayment'
+          ? '信用卡繳款' // T80：還款固定標籤（不建真分類）。
+          : r.categoryId == null
+          ? '未分類'
+          : (db.categoryName(r.categoryId!) ?? '未分類'),
+      categoryId: r.categoryId,
+      categoryIcon: iconOf(r.categoryId),
+      note: r.note,
+      hasAttachment: attachmentTxIds.contains(r.id),
+      tableLayout: false,
+      showFullDate: true, // 總覽無分日標題——列上顯示完整日期時間。
+      masked: masked, // FR-X3：遮蔽紅線（原總覽列金額 ●●●●）延續。
+      contentPadding: EdgeInsets.zero, // 與區塊卡內帳戶列對齊。
+    );
 
     final primary = <Widget>[
       if (accounts.isEmpty)
@@ -279,13 +318,13 @@ class _OverviewPageState extends ConsumerState<OverviewPage> {
       ),
       _Section(
         title: '最近交易',
-        child: recent.isEmpty
+        child: recentTop.isEmpty
             ? Text('尚無交易——點「+」快記第一筆', style: TextStyle(color: tokens.subText))
             : Column(
                 children: [
-                  for (final tx in recent.take(3)) ...[
-                    _RecentTxRow(tx: tx, fmt: fmt, masked: masked),
-                    if (tx != recent.take(3).last) const Divider(height: 1),
+                  for (var i = 0; i < recentTop.length; i++) ...[
+                    if (i > 0) const Divider(height: 1),
+                    recentTileFor(recentTop[i]),
                   ],
                 ],
               ),
@@ -693,58 +732,6 @@ class _Badge extends StatelessWidget {
           fontSize: 11,
           color: tokens.success,
           fontWeight: FontWeight.w600,
-        ),
-      ),
-    );
-  }
-}
-
-class _RecentTxRow extends StatelessWidget {
-  const _RecentTxRow({
-    required this.tx,
-    required this.fmt,
-    required this.masked,
-  });
-
-  final dynamic tx;
-  final NumberFormat fmt;
-  final bool masked;
-
-  @override
-  Widget build(BuildContext context) {
-    final tokens = AppTokens.of(context);
-    final db = ProviderScope.containerOf(context).read(dbProvider);
-    final hasAttachment = db.attachmentsForTransaction(tx.id).isNotEmpty;
-    final isExpense = tx.kind == TxKind.expense;
-    final amountText = masked
-        ? '●●●●'
-        : (isExpense ? '−' : '+') + fmt.format(tx.amountMinor);
-    return ListTile(
-      dense: true,
-      contentPadding: EdgeInsets.zero,
-      leading: const Icon(Icons.receipt_long_outlined),
-      title: Text(
-        tx.kind ==
-                TxKind
-                    .repayment // T81 修正：Tx entity＝enum 比較（字串恆 false——T59 同款）。
-            // T80：還款固定標籤（不建真分類）。
-            ? '信用卡繳款'
-            : tx.merchant ??
-                  (tx.categoryId == null
-                      ? null
-                      : db.categoryName(tx.categoryId)) ??
-                  '交易',
-      ),
-      subtitle: Text(
-        '${DateFormat('M/d HH:mm').format(DateTime.fromMillisecondsSinceEpoch(tx.occurredAt))}'
-        '${hasAttachment ? ' · 📷' : ''}',
-        style: TextStyle(fontSize: 12, color: tokens.subText),
-      ),
-      trailing: Text(
-        amountText,
-        style: TextStyle(
-          fontWeight: FontWeight.w600,
-          color: isExpense ? tokens.danger : tokens.success,
         ),
       ),
     );

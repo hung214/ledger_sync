@@ -19,35 +19,50 @@ void main() {
     final db = DbFixture.create();
     // 零帳戶（空帳本）＋一筆「無分類、無商家、無備註」交易（邊界）。
     await DbFixture.seedAccount(db, id: 'a-0', type: 'cash', name: '現金');
-    await DbFixture.seedTx(db,
-        id: 't-edge',
-        kind: 'expense',
-        amountMinor: 100,
-        accountId: 'a-0',
-        occurredAt: DateTime.now().millisecondsSinceEpoch);
-    final container = ProviderContainer(overrides: [
-      dbProvider.overrideWithValue(db),
-    ]);
+    await DbFixture.seedTx(
+      db,
+      id: 't-edge',
+      kind: 'expense',
+      amountMinor: 100,
+      accountId: 'a-0',
+      occurredAt: DateTime.now().millisecondsSinceEpoch,
+    );
+    final container = ProviderContainer(
+      overrides: [dbProvider.overrideWithValue(db)],
+    );
     try {
-      // (a) 無分類/無商家交易（categoryId=null）→ 最近交易列以「交易」回退、不得崩。
-      await tester.pumpWidget(UncontrolledProviderScope(
-        container: container,
-        child: MaterialApp(
-            theme: buildAppTheme(Brightness.light), home: const OverviewPage()),
-      ));
+      // (a) 無分類/無商家交易（categoryId=null）→ 最近交易列以「未分類」回退
+      //     （PM 2026-12-04：總覽最近交易改用明細同款 TxTile——原「交易」
+      //     後備隨自製列退役）、不得崩。
+      await tester.pumpWidget(
+        UncontrolledProviderScope(
+          container: container,
+          child: MaterialApp(
+            theme: buildAppTheme(Brightness.light),
+            home: const OverviewPage(),
+          ),
+        ),
+      );
       await tester.pumpAndSettle();
-      expect(tester.takeException(), isNull,
-          reason: '無分類/商家交易（categoryId=null）不得崩（曾為 TypeError）');
-      expect(find.text('交易'), findsWidgets, reason: '標題回退為「交易」');
+      expect(
+        tester.takeException(),
+        isNull,
+        reason: '無分類/商家交易（categoryId=null）不得崩（曾為 TypeError）',
+      );
+      expect(find.text('未分類'), findsWidgets, reason: '標題回退為「未分類」（與明細一致）');
 
       // (b) 空帳本 → 尚無帳戶提示（provider 為派生快取——改 DB 後須 invalidate）。
       db.execute('DELETE FROM accounts');
       container.invalidate(activeAccountsProvider);
-      await tester.pumpWidget(UncontrolledProviderScope(
-        container: container,
-        child: MaterialApp(
-            theme: buildAppTheme(Brightness.light), home: const OverviewPage()),
-      ));
+      await tester.pumpWidget(
+        UncontrolledProviderScope(
+          container: container,
+          child: MaterialApp(
+            theme: buildAppTheme(Brightness.light),
+            home: const OverviewPage(),
+          ),
+        ),
+      );
       await tester.pumpAndSettle();
       expect(tester.takeException(), isNull, reason: '空帳本不得崩');
       expect(find.textContaining('尚無帳戶'), findsWidgets);
@@ -59,20 +74,27 @@ void main() {
 
   testWidgets('深色模式：四個主分頁不崩且關鍵內容可見', (tester) async {
     final db = DbFixture.create();
-    await DbFixture.seedAccount(db,
-        id: 'a-0', type: 'cash', name: '現金', opening: 12340);
+    await DbFixture.seedAccount(
+      db,
+      id: 'a-0',
+      type: 'cash',
+      name: '現金',
+      opening: 12340,
+    );
     await DbFixture.seedCategory(db, id: 'c-1', kind: 'expense', name: '餐飲');
-    await DbFixture.seedTx(db,
-        id: 't-1',
-        kind: 'expense',
-        amountMinor: 250,
-        accountId: 'a-0',
-        category: 'c-1',
-        merchant: '早餐店',
-        occurredAt: DateTime.now().millisecondsSinceEpoch);
-    final container = ProviderContainer(overrides: [
-      dbProvider.overrideWithValue(db),
-    ]);
+    await DbFixture.seedTx(
+      db,
+      id: 't-1',
+      kind: 'expense',
+      amountMinor: 250,
+      accountId: 'a-0',
+      category: 'c-1',
+      merchant: '早餐店',
+      occurredAt: DateTime.now().millisecondsSinceEpoch,
+    );
+    final container = ProviderContainer(
+      overrides: [dbProvider.overrideWithValue(db)],
+    );
 
     final pages = <(String, Widget, String)>[
       ('總覽', const OverviewPage(), '現金'),
@@ -94,8 +116,11 @@ void main() {
         );
         await tester.pumpAndSettle();
         expect(tester.takeException(), isNull, reason: '$name 頁深色模式建構應無例外');
-        expect(find.textContaining(probe), findsWidgets,
-            reason: '$name 頁關鍵內容應可見（$probe）');
+        expect(
+          find.textContaining(probe),
+          findsWidgets,
+          reason: '$name 頁關鍵內容應可見（$probe）',
+        );
       }
     } finally {
       db.close();
