@@ -35,8 +35,9 @@ import '../settings/settings_hub_page.dart';
 /// 遮蔽時**全部金額** `●●●●`。
 ///
 /// **最近交易（PM 2026-12-04）**：與明細頁**同一顆 [TxTile]**——標題＝分類、
-/// 副標＝`日期時間 · 帳戶[ · 商家][ · 備註][ · 標籤]`、分類 emoji 圓、
-/// 金額色規同明細（原自製列＝商家/類別擇一標題、無備註，已退役）。
+/// 副標兩行（第 1 行＝日期時間、第 2 行＝`帳戶[ · 商家][ · 備註][ · 標籤]`，
+/// 時間含日期過長故拆行）、分類 emoji 圓、金額色規同明細
+/// （原自製列＝商家/類別擇一標題、無備註，已退役）。
 class OverviewPage extends ConsumerStatefulWidget {
   const OverviewPage({super.key});
 
@@ -130,6 +131,7 @@ class _OverviewPageState extends ConsumerState<OverviewPage> {
       hasAttachment: attachmentTxIds.contains(r.id),
       tableLayout: false,
       showFullDate: true, // 總覽無分日標題——列上顯示完整日期時間。
+      timeOnOwnLine: true, // PM 2026-12-04：時間含日期過長——與帳戶拆兩行。
       masked: masked, // FR-X3：遮蔽紅線（原總覽列金額 ●●●●）延續。
       contentPadding: EdgeInsets.zero, // 與區塊卡內帳戶列對齊。
     );

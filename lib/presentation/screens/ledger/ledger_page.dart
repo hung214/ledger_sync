@@ -912,6 +912,7 @@ class TxTile extends StatelessWidget {
     this.showFullDate = true,
     this.masked = false,
     this.contentPadding,
+    this.timeOnOwnLine = false,
   });
 
   final TxRow tx;
@@ -947,6 +948,11 @@ class TxTile extends StatelessWidget {
   /// 列內距（null＝ListTile 預設 16；總覽區塊卡內傳 `EdgeInsets.zero`
   /// 與帳戶列對齊）。
   final EdgeInsetsGeometry? contentPadding;
+
+  /// 時間自佔一行（PM 2026-12-04 總覽最近交易：時間含日期過長，與帳戶
+  /// 拆兩行——第 1 行＝時間、第 2 行＝帳戶 · 商家 · 備註 · 標籤；
+  /// 明細預設 false＝單行 `時間 · …` 不變）。
+  final bool timeOnOwnLine;
 
   bool get _isTransferLike => tx.kind == 'transfer' || tx.kind == 'repayment';
 
@@ -1035,6 +1041,21 @@ class TxTile extends StatelessWidget {
   Widget build(BuildContext context) =>
       tableLayout ? _buildTableRow(context) : _buildCardRow(context);
 
+  /// 副標：單行＝`時間 · 其餘欄位`；`timeOnOwnLine`＝**時間自佔一行**
+  /// （PM 2026-12-04 總覽最近交易：時間含日期過長——第 1 行時間、
+  /// 第 2 行＝帳戶 · 商家 · 備註 · 標籤）。
+  Widget _subtitleOf(List<String> rest) {
+    if (!timeOnOwnLine) {
+      return Text([_timeLabel, ...rest].join(' · '));
+    }
+    final restText = rest.join(' · ');
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      mainAxisSize: MainAxisSize.min,
+      children: [Text(_timeLabel), if (restText.isNotEmpty) Text(restText)],
+    );
+  }
+
   Widget _buildCardRow(BuildContext context) {
     final (amount, color) = _amountOf(context);
     final amountStyle = Theme.of(context).textTheme.titleMedium
@@ -1046,7 +1067,7 @@ class TxTile extends StatelessWidget {
         contentPadding: contentPadding,
         leading: _CatCircle(emoji: categoryIcon ?? '🔀'),
         title: Text('拆分 · $categoryName'),
-        subtitle: Text([_timeLabel, ..._tags].join(' · ')),
+        subtitle: _subtitleOf([..._tags]),
         trailing: Text(
           masked ? '●●●●' : '-${NumberFormat('#,###').format(tx.amountMinor)}',
           style: Theme.of(context).textTheme.titleMedium
@@ -1057,16 +1078,13 @@ class TxTile extends StatelessWidget {
     if (tx.kind == 'transfer') {
       return ListTile(
         onTap: onTap,
+        contentPadding: contentPadding,
         leading: _CatCircle(emoji: toAccount?.type == 'ewallet' ? '📲' : '🏦'),
         title: Text(_title),
-        subtitle: Text(
-          [
-            _timeLabel,
-            if (accountName.isNotEmpty)
-              '$accountName → ${toAccount?.name ?? ''}',
-            ..._tags,
-          ].join(' · '),
-        ),
+        subtitle: _subtitleOf([
+          if (accountName.isNotEmpty) '$accountName → ${toAccount?.name ?? ''}',
+          ..._tags,
+        ]),
         trailing: Text(amount, style: amountStyle),
       );
     }
@@ -1080,15 +1098,14 @@ class TxTile extends StatelessWidget {
         : tx.categoryId == null
         ? '未分類'
         : categoryName;
-    final subtitle = [
-      _timeLabel,
+    final subtitleRest = [
       if (accountName.isNotEmpty) accountName,
       // **T81**（PM 2026-11-24）：還款/轉帳＝雙端流向——「現金 → 示例卡」。
       if (_isTransferLike && toAccount != null) '→ ${toAccount!.name}',
       if ((tx.merchant ?? '').isNotEmpty) tx.merchant!,
       if ((note ?? '').isNotEmpty) note!,
       ..._tags,
-    ].join(' · ');
+    ];
     return ListTile(
       onTap: onTap,
       contentPadding: contentPadding,
@@ -1106,7 +1123,7 @@ class TxTile extends StatelessWidget {
           ],
         ],
       ),
-      subtitle: Text(subtitle),
+      subtitle: _subtitleOf(subtitleRest),
       trailing: Text(amount, style: amountStyle),
     );
   }
