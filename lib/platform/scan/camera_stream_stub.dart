@@ -48,6 +48,10 @@ class _StubCameraController implements CameraStreamController {
   @override
   Future<void> setZoom(double normalized) async {}
 
+
+  @override
+  Future<void> focusAt(double nx, double ny) async {}
+
   @override
   Future<void> toggleTorch() async {}
 
