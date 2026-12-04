@@ -52,7 +52,9 @@ class AppDatabase {
     if (current >= SchemaV6.version) return;
     if (current < 1) {
       final tablesExist = _db
-          .select("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'accounts'")
+          .select(
+            "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'accounts'",
+          )
           .isNotEmpty;
       if (tablesExist) {
         current = 1;
@@ -158,11 +160,14 @@ class AppDatabase {
       .toList();
 
   /// 唯讀查詢代理（BackupService 快照等服務用；寫入仍走具名方法）。
-  List<Map<String, Object?>> select(String sql, [List<Object?> args = const []]) =>
-      [for (final r in _db.select(sql, args)) Map<String, Object?>.from(r)];
+  List<Map<String, Object?>> select(
+    String sql, [
+    List<Object?> args = const [],
+  ]) => [for (final r in _db.select(sql, args)) Map<String, Object?>.from(r)];
 
   /// SQL 執行代理（fixture/服務輔助；業務寫入仍走具名方法以保證 oplog 契約）。
-  void execute(String sql, [List<Object?> args = const []]) => _db.execute(sql, args);
+  void execute(String sql, [List<Object?> args = const []]) =>
+      _db.execute(sql, args);
 
   void close() {
     if (!_closed) {
@@ -174,31 +179,51 @@ class AppDatabase {
   // ── 帳戶（FR-A） ──────────────────────────────────────────
 
   void insertAccount(AccountRow a) => _db.execute(
-        'INSERT INTO accounts (id, type, name, currency, opening_amount_minor, include_in_totals, archived, created_at, updated_at, hlc)'
-        ' VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
-        [
-          a.id, a.type, a.name, a.currency, a.openingAmountMinor,
-          a.includeInTotals ? 1 : 0, a.archived ? 1 : 0, a.createdAt,
-          a.updatedAt, a.hlc,
-        ],
-      );
+    'INSERT INTO accounts (id, type, name, currency, opening_amount_minor, include_in_totals, sort_order, archived, created_at, updated_at, hlc)'
+    ' VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+    [
+      a.id,
+      a.type,
+      a.name,
+      a.currency,
+      a.openingAmountMinor,
+      a.includeInTotals ? 1 : 0,
+      a.sortOrder,
+      a.archived ? 1 : 0,
+      a.createdAt,
+      a.updatedAt,
+      a.hlc,
+    ],
+  );
 
   /// 帳戶更新（整列覆寫；FR-A7 編輯）——呼叫端負責同 transaction 之 oplog。
   void updateAccount(AccountRow a) => _db.execute(
-        'UPDATE accounts SET type = ?, name = ?, currency = ?, opening_amount_minor = ?,'
-        ' include_in_totals = ?, archived = ?, updated_at = ?, hlc = ? WHERE id = ?',
-        [
-          a.type, a.name, a.currency, a.openingAmountMinor,
-          a.includeInTotals ? 1 : 0, a.archived ? 1 : 0, a.updatedAt, a.hlc, a.id,
-        ],
-      );
+    'UPDATE accounts SET type = ?, name = ?, currency = ?, opening_amount_minor = ?,'
+    ' include_in_totals = ?, sort_order = ?, archived = ?, updated_at = ?, hlc = ? WHERE id = ?',
+    [
+      a.type,
+      a.name,
+      a.currency,
+      a.openingAmountMinor,
+      a.includeInTotals ? 1 : 0,
+      a.sortOrder,
+      a.archived ? 1 : 0,
+      a.updatedAt,
+      a.hlc,
+      a.id,
+    ],
+  );
 
   /// 帳戶刪除（實體刪除；FR-A2 需無未結算交易——由 AccountService 把關）。
   void deleteAccount(String id) =>
       _db.execute('DELETE FROM accounts WHERE id = ?', [id]);
 
   /// 帳戶變更 + oplog 追加於同一 transaction（SDD §5.1 契約；F11 FR-A7）。
-  void mutateAccountWithOplog(AccountRow a, OplogRow o, {required bool delete}) {
+  void mutateAccountWithOplog(
+    AccountRow a,
+    OplogRow o, {
+    required bool delete,
+  }) {
     _db.execute('BEGIN');
     try {
       if (delete) {
@@ -207,6 +232,21 @@ class AppDatabase {
         updateAccount(a);
       }
       appendOp(o);
+      _db.execute('COMMIT');
+    } catch (_) {
+      _db.execute('ROLLBACK');
+      rethrow;
+    }
+  }
+
+  /// 帳戶排序批次寫入 + 各自 oplog（同一 transaction；帳戶管理長按拖曳排序）。
+  void reorderAccountsWithOplog(List<(AccountRow, OplogRow)> items) {
+    _db.execute('BEGIN');
+    try {
+      for (final (a, o) in items) {
+        updateAccount(a);
+        appendOp(o);
+      }
       _db.execute('COMMIT');
     } catch (_) {
       _db.execute('ROLLBACK');
@@ -235,32 +275,52 @@ class AppDatabase {
   // ── 分類（FR-B1） ─────────────────────────────────────────
 
   void insertCategory(CategoryRow c) => _db.execute(
-        'INSERT INTO categories (id, kind, parent_id, name, icon, color, sort_order, is_system, created_at, updated_at, hlc, deleted_at)'
-        ' VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
-        [
-          c.id, c.kind, c.parentId, c.name, c.icon, c.color, c.sortOrder,
-          c.isSystem ? 1 : 0, c.createdAt, c.updatedAt, c.hlc, c.deletedAt,
-        ],
-      );
+    'INSERT INTO categories (id, kind, parent_id, name, icon, color, sort_order, is_system, created_at, updated_at, hlc, deleted_at)'
+    ' VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+    [
+      c.id,
+      c.kind,
+      c.parentId,
+      c.name,
+      c.icon,
+      c.color,
+      c.sortOrder,
+      c.isSystem ? 1 : 0,
+      c.createdAt,
+      c.updatedAt,
+      c.hlc,
+      c.deletedAt,
+    ],
+  );
 
   /// 分類更新（整列覆寫；FR-B1 編輯/排序/封存）——呼叫端負責同 transaction
   /// 之 oplog。
   void updateCategory(CategoryRow c) => _db.execute(
-        'UPDATE categories SET name = ?, icon = ?, color = ?, sort_order = ?,'
-        ' is_system = ?, updated_at = ?, hlc = ?, deleted_at = ? WHERE id = ?',
-        [
-          c.name, c.icon, c.color, c.sortOrder, c.isSystem ? 1 : 0,
-          c.updatedAt, c.hlc, c.deletedAt, c.id,
-        ],
-      );
+    'UPDATE categories SET name = ?, icon = ?, color = ?, sort_order = ?,'
+    ' is_system = ?, updated_at = ?, hlc = ?, deleted_at = ? WHERE id = ?',
+    [
+      c.name,
+      c.icon,
+      c.color,
+      c.sortOrder,
+      c.isSystem ? 1 : 0,
+      c.updatedAt,
+      c.hlc,
+      c.deletedAt,
+      c.id,
+    ],
+  );
 
   /// 分類刪除（實體；FR-B1 有交易引用→由 CategoryService 拒絕）。
   void deleteCategory(String id) =>
       _db.execute('DELETE FROM categories WHERE id = ?', [id]);
 
   /// 分類變更 + oplog 追加於同一 transaction（SDD §5.1 契約；F11 FR-B1）。
-  void mutateCategoryWithOplog(CategoryRow c, OplogRow o,
-      {required bool delete}) {
+  void mutateCategoryWithOplog(
+    CategoryRow c,
+    OplogRow o, {
+    required bool delete,
+  }) {
     _db.execute('BEGIN');
     try {
       if (delete) {
@@ -305,7 +365,10 @@ class AppDatabase {
   }
 
   List<CategoryRow> categoriesByKind(String kind) => _db
-      .select('SELECT * FROM categories WHERE kind = ? ORDER BY sort_order IS NULL, sort_order', [kind])
+      .select(
+        'SELECT * FROM categories WHERE kind = ? ORDER BY sort_order IS NULL, sort_order',
+        [kind],
+      )
       .map(CategoryRow.fromRow)
       .toList();
 
@@ -324,13 +387,19 @@ class AppDatabase {
   // ── 預算／收入目標（FR-B，schema v2；budgets/income_goals 屬 sync_entity） ──
 
   void insertBudget(BudgetRow b) => _db.execute(
-        'INSERT INTO budgets (id, category_id, amount_minor, period_start_day, rollover,'
-        ' created_at, updated_at, hlc) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
-        [
-          b.id, b.categoryId, b.amountMinor, b.periodStartDay,
-          b.rollover ? 1 : 0, b.createdAt, b.updatedAt, b.hlc,
-        ],
-      );
+    'INSERT INTO budgets (id, category_id, amount_minor, period_start_day, rollover,'
+    ' created_at, updated_at, hlc) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
+    [
+      b.id,
+      b.categoryId,
+      b.amountMinor,
+      b.periodStartDay,
+      b.rollover ? 1 : 0,
+      b.createdAt,
+      b.updatedAt,
+      b.hlc,
+    ],
+  );
 
   /// 預算寫入 + oplog 追加於同一 transaction（SDD §5.1 契約）。
   void insertBudgetWithOplog(BudgetRow b, OplogRow o) {
@@ -352,7 +421,14 @@ class AppDatabase {
       _db.execute(
         'UPDATE budgets SET category_id = ?, amount_minor = ?, period_start_day = ?,'
         ' updated_at = ?, hlc = ?, deleted_at = NULL WHERE id = ?',
-        [b.categoryId, b.amountMinor, b.periodStartDay, b.updatedAt, b.hlc, b.id],
+        [
+          b.categoryId,
+          b.amountMinor,
+          b.periodStartDay,
+          b.updatedAt,
+          b.hlc,
+          b.id,
+        ],
       );
       appendOp(o);
       _db.execute('COMMIT');
@@ -380,22 +456,24 @@ class AppDatabase {
 
   /// 同 scope（分類／總額）預算之實體清除（fixture 重設語意用；UI 刪除走軟刪除）。
   void deleteBudgetsByCategory(String? categoryId) => _db.execute(
-        categoryId == null
-            ? 'DELETE FROM budgets WHERE category_id IS NULL'
-            : 'DELETE FROM budgets WHERE category_id = ?',
-        [?categoryId],
-      );
+    categoryId == null
+        ? 'DELETE FROM budgets WHERE category_id IS NULL'
+        : 'DELETE FROM budgets WHERE category_id = ?',
+    [?categoryId],
+  );
 
   List<BudgetRow> allBudgets() => _db
-      .select('SELECT * FROM budgets WHERE deleted_at IS NULL ORDER BY created_at, id')
+      .select(
+        'SELECT * FROM budgets WHERE deleted_at IS NULL ORDER BY created_at, id',
+      )
       .map(BudgetRow.fromRow)
       .toList();
 
   void insertIncomeGoal(IncomeGoalRow g) => _db.execute(
-        'INSERT INTO income_goals (id, amount_minor, period_start_day, created_at, updated_at, hlc)'
-        ' VALUES (?, ?, ?, ?, ?, ?)',
-        [g.id, g.amountMinor, g.periodStartDay, g.createdAt, g.updatedAt, g.hlc],
-      );
+    'INSERT INTO income_goals (id, amount_minor, period_start_day, created_at, updated_at, hlc)'
+    ' VALUES (?, ?, ?, ?, ?, ?)',
+    [g.id, g.amountMinor, g.periodStartDay, g.createdAt, g.updatedAt, g.hlc],
+  );
 
   /// 收入目標寫入 + oplog 追加於同一 transaction（SDD §5.1 契約）。
   void insertIncomeGoalWithOplog(IncomeGoalRow g, OplogRow o) {
@@ -426,7 +504,9 @@ class AppDatabase {
 
   IncomeGoalRow? activeIncomeGoal() {
     final rows = _db
-        .select('SELECT * FROM income_goals WHERE deleted_at IS NULL ORDER BY created_at DESC, id DESC LIMIT 1')
+        .select(
+          'SELECT * FROM income_goals WHERE deleted_at IS NULL ORDER BY created_at DESC, id DESC LIMIT 1',
+        )
         .map(IncomeGoalRow.fromRow)
         .toList();
     return rows.isEmpty ? null : rows.first;
@@ -435,19 +515,37 @@ class AppDatabase {
   // ── 交易（FR-T） ──────────────────────────────────────────
 
   void insertTransaction(TxRow t) => _db.execute(
-        'INSERT INTO transactions (id, kind, amount_minor, currency, fx_rate, account_id,'
-        ' to_account_id, category_id, merchant, note, occurred_at, source, split_group_id,'
-        ' installment_seq, settlement_status, created_at, updated_at, hlc)'
-        ' VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
-        [
-          t.id, t.kind, t.amountMinor, t.currency, t.fxRate, t.accountId, t.toAccountId,
-          t.categoryId, t.merchant, t.note, t.occurredAt, t.source, t.splitGroupId,
-          t.installmentSeq, t.settlementStatus, t.createdAt, t.updatedAt, t.hlc,
-        ],
-      );
+    'INSERT INTO transactions (id, kind, amount_minor, currency, fx_rate, account_id,'
+    ' to_account_id, category_id, merchant, note, occurred_at, source, split_group_id,'
+    ' installment_seq, settlement_status, created_at, updated_at, hlc)'
+    ' VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+    [
+      t.id,
+      t.kind,
+      t.amountMinor,
+      t.currency,
+      t.fxRate,
+      t.accountId,
+      t.toAccountId,
+      t.categoryId,
+      t.merchant,
+      t.note,
+      t.occurredAt,
+      t.source,
+      t.splitGroupId,
+      t.installmentSeq,
+      t.settlementStatus,
+      t.createdAt,
+      t.updatedAt,
+      t.hlc,
+    ],
+  );
 
   List<TxRow> transactionsByAccount(String accountId) => _db
-      .select('SELECT * FROM transactions WHERE account_id = ? ORDER BY occurred_at', [accountId])
+      .select(
+        'SELECT * FROM transactions WHERE account_id = ? ORDER BY occurred_at',
+        [accountId],
+      )
       .map(TxRow.fromRow)
       .toList();
 
@@ -458,10 +556,12 @@ class AppDatabase {
 
   /// 區間內未刪除交易（occurred_at ∈ [start, end)）；本月統計用（F02 S2.3）。
   List<TxRow> transactionsBetween(int startMs, int endMs) => _db
-      .select('SELECT * FROM transactions'
-              ' WHERE occurred_at >= ? AND occurred_at < ? AND deleted_at IS NULL'
-              ' ORDER BY occurred_at, id',
-          [startMs, endMs])
+      .select(
+        'SELECT * FROM transactions'
+        ' WHERE occurred_at >= ? AND occurred_at < ? AND deleted_at IS NULL'
+        ' ORDER BY occurred_at, id',
+        [startMs, endMs],
+      )
       .map(TxRow.fromRow)
       .toList();
 
@@ -469,10 +569,12 @@ class AppDatabase {
   /// 商家/金額——涵蓋掃描/匯入等非快記入帳，補快記記憶之缺漏）。
   TxRow? latestTransactionByCategory(String categoryId) {
     final rows = _db
-        .select('SELECT * FROM transactions'
-                ' WHERE deleted_at IS NULL AND category_id = ?'
-                ' ORDER BY occurred_at DESC, id DESC LIMIT 1',
-            [categoryId])
+        .select(
+          'SELECT * FROM transactions'
+          ' WHERE deleted_at IS NULL AND category_id = ?'
+          ' ORDER BY occurred_at DESC, id DESC LIMIT 1',
+          [categoryId],
+        )
         .map(TxRow.fromRow)
         .toList();
     return rows.isEmpty ? null : rows.first;
@@ -488,8 +590,10 @@ class AppDatabase {
     if (!ftsAvailable) return null;
     try {
       return _db
-          .select('SELECT rowid_ref FROM transactions_fts WHERE transactions_fts MATCH ?',
-              [matchQuery])
+          .select(
+            'SELECT rowid_ref FROM transactions_fts WHERE transactions_fts MATCH ?',
+            [matchQuery],
+          )
           .map((r) => r['rowid_ref'] as int)
           .toList();
     } catch (_) {
@@ -502,8 +606,10 @@ class AppDatabase {
     if (rowids.isEmpty) return const [];
     final placeholders = List.filled(rowids.length, '?').join(',');
     return _db
-        .select('SELECT * FROM transactions WHERE rowid IN ($placeholders)',
-            rowids)
+        .select(
+          'SELECT * FROM transactions WHERE rowid IN ($placeholders)',
+          rowids,
+        )
         .map(TxRow.fromRow)
         .toList();
   }
@@ -519,7 +625,9 @@ class AppDatabase {
   /// FTS 重索引：以 id 反查 rowid，刪舊插新（冪等）。
   void _ftsReindex(TxRow t) {
     if (!ftsAvailable) return;
-    final rowids = _db.select('SELECT rowid FROM transactions WHERE id = ?', [t.id]);
+    final rowids = _db.select('SELECT rowid FROM transactions WHERE id = ?', [
+      t.id,
+    ]);
     if (rowids.isEmpty) return;
     final rowid = rowids.first['rowid'] as int;
     _db.execute('DELETE FROM transactions_fts WHERE rowid_ref = ?', [rowid]);
@@ -534,10 +642,11 @@ class AppDatabase {
     final like = '%${keyword.replaceAll('%', r'\%').replaceAll('_', r'\_')}%';
     return _db
         .select(
-            "SELECT * FROM transactions WHERE deleted_at IS NULL"
-            " AND (note LIKE ? ESCAPE '\\' OR merchant LIKE ? ESCAPE '\\')"
-            " ORDER BY occurred_at DESC, id DESC",
-            [like, like])
+          "SELECT * FROM transactions WHERE deleted_at IS NULL"
+          " AND (note LIKE ? ESCAPE '\\' OR merchant LIKE ? ESCAPE '\\')"
+          " ORDER BY occurred_at DESC, id DESC",
+          [like, like],
+        )
         .map(TxRow.fromRow)
         .toList();
   }
@@ -593,14 +702,22 @@ class AppDatabase {
   }
 
   void insertInstallmentPlan(InstallmentPlanRow p) => _db.execute(
-        'INSERT INTO installment_plans (id, account_id, total_minor, installments,'
-        ' first_date, note, created_at, updated_at, hlc, deleted_at)'
-        ' VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
-        [
-          p.id, p.accountId, p.totalMinor, p.installments, p.firstDate,
-          p.note, p.createdAt, p.updatedAt, p.hlc, p.deletedAt,
-        ],
-      );
+    'INSERT INTO installment_plans (id, account_id, total_minor, installments,'
+    ' first_date, note, created_at, updated_at, hlc, deleted_at)'
+    ' VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+    [
+      p.id,
+      p.accountId,
+      p.totalMinor,
+      p.installments,
+      p.firstDate,
+      p.note,
+      p.createdAt,
+      p.updatedAt,
+      p.hlc,
+      p.deletedAt,
+    ],
+  );
 
   InstallmentPlanRow? installmentPlanById(String id) {
     final rows = _db
@@ -618,7 +735,10 @@ class AppDatabase {
   }
 
   /// 退款關聯（FR-C8）。
-  void insertRefundLink({required String refundTxId, required String originalTxId}) {
+  void insertRefundLink({
+    required String refundTxId,
+    required String originalTxId,
+  }) {
     _db.execute(
       'INSERT INTO refund_links (refund_tx_id, original_tx_id) VALUES (?, ?)',
       [refundTxId, originalTxId],
@@ -627,15 +747,19 @@ class AppDatabase {
 
   /// 原交易之退款關聯是否存在（斷言用）。
   bool refundLinkExistsForOriginal(String originalTxId) {
-    return _db
-        .select('SELECT 1 FROM refund_links WHERE original_tx_id = ?', [originalTxId])
-        .isNotEmpty;
+    return _db.select('SELECT 1 FROM refund_links WHERE original_tx_id = ?', [
+      originalTxId,
+    ]).isNotEmpty;
   }
 
   /// 帳單負項沖減（FR-C8）：原交易所屬帳單 total 遞減（M3 簡化——經
   /// statement_items 反查；正式分攤屬 F04 深化）。
   void applyRefundToStatement(
-      String originalTxId, int amountMinor, int updatedAtMs, String hlc) {
+    String originalTxId,
+    int amountMinor,
+    int updatedAtMs,
+    String hlc,
+  ) {
     final rows = _db.select(
       'SELECT statement_id FROM statement_items WHERE transaction_id = ?',
       [originalTxId],
@@ -667,14 +791,20 @@ class AppDatabase {
   // ── 信用卡明細（FR-A3，schema v3；device-local——不在 sync_entity） ──
 
   void insertCreditCardDetail(CreditCardDetailRow d) => _db.execute(
-        'INSERT INTO credit_card_details (account_id, last4, statement_day, due_offset_days,'
-        ' linked_account_id, boundary_rule, credit_limit_minor, effective_from)'
-        ' VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
-        [
-          d.accountId, d.last4, d.statementDay, d.dueOffsetDays,
-          d.linkedAccountId, d.boundaryRule, d.creditLimitMinor, d.effectiveFrom,
-        ],
-      );
+    'INSERT INTO credit_card_details (account_id, last4, statement_day, due_offset_days,'
+    ' linked_account_id, boundary_rule, credit_limit_minor, effective_from)'
+    ' VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
+    [
+      d.accountId,
+      d.last4,
+      d.statementDay,
+      d.dueOffsetDays,
+      d.linkedAccountId,
+      d.boundaryRule,
+      d.creditLimitMinor,
+      d.effectiveFrom,
+    ],
+  );
 
   /// 帳戶名稱（通知文案用；不存在回 null）。
   String? accountName(String id) {
@@ -683,16 +813,23 @@ class AppDatabase {
   }
 
   /// 同帳戶同期間之帳單查詢（冪等檢查用）。
-  bool statementExistsForPeriod(String accountId, int periodStartMs, int periodEndMs) {
-    return _db
-        .select(
-            'SELECT id FROM statements WHERE account_id = ? AND period_start = ? AND period_end = ?',
-            [accountId, periodStartMs, periodEndMs])
-        .isNotEmpty;
+  bool statementExistsForPeriod(
+    String accountId,
+    int periodStartMs,
+    int periodEndMs,
+  ) {
+    return _db.select(
+      'SELECT id FROM statements WHERE account_id = ? AND period_start = ? AND period_end = ?',
+      [accountId, periodStartMs, periodEndMs],
+    ).isNotEmpty;
   }
 
   /// 修改結帳日（FR-A3：effective_from 下一期生效）。
-  void updateCreditCardStatementDay(String accountId, int newDay, int effectiveFromMs) {
+  void updateCreditCardStatementDay(
+    String accountId,
+    int newDay,
+    int effectiveFromMs,
+  ) {
     _db.execute(
       'UPDATE credit_card_details SET statement_day = ?, effective_from = ?'
       ' WHERE account_id = ?',
@@ -702,7 +839,9 @@ class AppDatabase {
 
   CreditCardDetailRow? creditCardDetail(String accountId) {
     final rows = _db
-        .select('SELECT * FROM credit_card_details WHERE account_id = ?', [accountId])
+        .select('SELECT * FROM credit_card_details WHERE account_id = ?', [
+          accountId,
+        ])
         .map(CreditCardDetailRow.fromRow)
         .toList();
     return rows.isEmpty ? null : rows.first;
@@ -711,16 +850,28 @@ class AppDatabase {
   // ── 帳單（FR-C3，schema v3；statements 屬 sync_entity） ────
 
   void insertStatement(StatementRow s) => _db.execute(
-        'INSERT INTO statements (id, account_id, period_start, period_end, statement_date,'
-        ' due_date, total_minor, paid_minor, status, paid_at, overdue_notified,'
-        ' created_at, updated_at, hlc, deleted_at)'
-        ' VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
-        [
-          s.id, s.accountId, s.periodStart, s.periodEnd, s.statementDate,
-          s.dueDate, s.totalMinor, s.paidMinor, s.status, s.paidAt,
-          s.overdueNotified ? 1 : 0, s.createdAt, s.updatedAt, s.hlc, s.deletedAt,
-        ],
-      );
+    'INSERT INTO statements (id, account_id, period_start, period_end, statement_date,'
+    ' due_date, total_minor, paid_minor, status, paid_at, overdue_notified,'
+    ' created_at, updated_at, hlc, deleted_at)'
+    ' VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+    [
+      s.id,
+      s.accountId,
+      s.periodStart,
+      s.periodEnd,
+      s.statementDate,
+      s.dueDate,
+      s.totalMinor,
+      s.paidMinor,
+      s.status,
+      s.paidAt,
+      s.overdueNotified ? 1 : 0,
+      s.createdAt,
+      s.updatedAt,
+      s.hlc,
+      s.deletedAt,
+    ],
+  );
 
   void insertStatementItems(String statementId, List<String> transactionIds) {
     _db.execute('BEGIN');
@@ -740,7 +891,13 @@ class AppDatabase {
 
   /// 帳單繳款更新（FR-C4；oplog 由 UseCase 於同一 transaction 補）。
   void updateStatementPayment(
-      String id, int paidMinor, String status, int? paidAt, int updatedAtMs, String hlc) {
+    String id,
+    int paidMinor,
+    String status,
+    int? paidAt,
+    int updatedAtMs,
+    String hlc,
+  ) {
     _db.execute(
       'UPDATE statements SET paid_minor = ?, status = ?, paid_at = ?, updated_at = ?, hlc = ?'
       ' WHERE id = ?',
@@ -749,11 +906,16 @@ class AppDatabase {
   }
 
   /// 帳單查詢（依帳戶＋期間；F04 逾期/提醒用）。
-  StatementRow? statementForPeriod(String accountId, int periodStartMs, int periodEndMs) {
+  StatementRow? statementForPeriod(
+    String accountId,
+    int periodStartMs,
+    int periodEndMs,
+  ) {
     final rows = _db
         .select(
-            'SELECT * FROM statements WHERE account_id = ? AND period_start = ? AND period_end = ?',
-            [accountId, periodStartMs, periodEndMs])
+          'SELECT * FROM statements WHERE account_id = ? AND period_start = ? AND period_end = ?',
+          [accountId, periodStartMs, periodEndMs],
+        )
         .map(StatementRow.fromRow)
         .toList();
     return rows.isEmpty ? null : rows.first;
@@ -761,51 +923,77 @@ class AppDatabase {
 
   /// 全部未刪除帳單（通知檢查巡迴用，F04）。
   List<StatementRow> allStatementsForTest() => _db
-      .select('SELECT * FROM statements WHERE deleted_at IS NULL ORDER BY due_date')
+      .select(
+        'SELECT * FROM statements WHERE deleted_at IS NULL ORDER BY due_date',
+      )
       .map(StatementRow.fromRow)
       .toList();
-
 
   /// 某卡之全部帳單（新→舊；F16/U1 帳單歷史）。
   List<StatementRow> statementsForCard(String accountId) => _db
-      .select('SELECT * FROM statements WHERE account_id = ? '
-          'ORDER BY statement_date DESC', [accountId])
+      .select(
+        'SELECT * FROM statements WHERE account_id = ? '
+        'ORDER BY statement_date DESC',
+        [accountId],
+      )
       .map(StatementRow.fromRow)
       .toList();
+
   /// 逾期已通知標記（N-6 恰一次，FR-C6）。
   void markStatementOverdueNotified(String id) {
-    _db.execute('UPDATE statements SET overdue_notified = 1 WHERE id = ?', [id]);
+    _db.execute('UPDATE statements SET overdue_notified = 1 WHERE id = ?', [
+      id,
+    ]);
   }
 
   /// 帳單明細之交易 id（歸屬斷言用，F04）。
   List<String> statementItemTxIds(String statementId) {
     return _db
-        .select('SELECT transaction_id FROM statement_items WHERE statement_id = ?',
-            [statementId])
+        .select(
+          'SELECT transaction_id FROM statement_items WHERE statement_id = ?',
+          [statementId],
+        )
         .map((r) => r['transaction_id'] as String)
         .toList();
   }
 
   StatementRow? statementById(String id) {
-    final rows =
-        _db.select('SELECT * FROM statements WHERE id = ?', [id]).map(StatementRow.fromRow).toList();
+    final rows = _db
+        .select('SELECT * FROM statements WHERE id = ?', [id])
+        .map(StatementRow.fromRow)
+        .toList();
     return rows.isEmpty ? null : rows.first;
   }
 
   // ── 定期交易排程（FR-T5，schema v5；recurring_transactions 屬 sync_entity） ──
 
   void insertRecurring(RecurringRow r) => _db.execute(
-        'INSERT INTO recurring_transactions (id, name, kind, amount_minor, account_id,'
-        ' category_id, frequency, interval_days, anchor_date, end_type, end_count,'
-        ' end_date, next_due_date, reminder_count, paused, created_at, updated_at,'
-        ' hlc, deleted_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
-        [
-          r.id, r.name, r.kind, r.amountMinor, r.accountId, r.categoryId,
-          r.frequency, r.intervalDays, r.anchorDate, r.endType, r.endCount,
-          r.endDate, r.nextDueDate, r.reminderCount, r.paused ? 1 : 0,
-          r.createdAt, r.updatedAt, r.hlc, r.deletedAt,
-        ],
-      );
+    'INSERT INTO recurring_transactions (id, name, kind, amount_minor, account_id,'
+    ' category_id, frequency, interval_days, anchor_date, end_type, end_count,'
+    ' end_date, next_due_date, reminder_count, paused, created_at, updated_at,'
+    ' hlc, deleted_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+    [
+      r.id,
+      r.name,
+      r.kind,
+      r.amountMinor,
+      r.accountId,
+      r.categoryId,
+      r.frequency,
+      r.intervalDays,
+      r.anchorDate,
+      r.endType,
+      r.endCount,
+      r.endDate,
+      r.nextDueDate,
+      r.reminderCount,
+      r.paused ? 1 : 0,
+      r.createdAt,
+      r.updatedAt,
+      r.hlc,
+      r.deletedAt,
+    ],
+  );
 
   /// 排程寫入＋oplog 於同一 transaction（recurring 屬 sync_entity）。
   void insertRecurringWithOplog(RecurringRow r, OplogRow o) {
@@ -821,24 +1009,30 @@ class AppDatabase {
   }
 
   List<RecurringRow> allRecurring() => _db
-      .select('SELECT * FROM recurring_transactions WHERE deleted_at IS NULL'
-          ' ORDER BY next_due_date')
+      .select(
+        'SELECT * FROM recurring_transactions WHERE deleted_at IS NULL'
+        ' ORDER BY next_due_date',
+      )
       .map(RecurringRow.fromRow)
       .toList();
 
   /// 活躍排程查詢（排除墓標——deleted_at IS NULL；確認/跳過/提醒之對象）。
   RecurringRow? recurringById(String id) {
     final rows = _db.select(
-        'SELECT * FROM recurring_transactions WHERE id = ? AND deleted_at IS NULL',
-        [id]);
+      'SELECT * FROM recurring_transactions WHERE id = ? AND deleted_at IS NULL',
+      [id],
+    );
     return rows.isEmpty ? null : RecurringRow.fromRow(rows.first);
   }
 
   /// 到期未確認佇列（next_due ≤ today；排除暫停/刪除——確認仍可、推播停）。
   List<RecurringRow> dueSchedules(int todayMs) => _db
-      .select('SELECT * FROM recurring_transactions'
-          ' WHERE deleted_at IS NULL AND paused = 0 AND next_due_date <= ?'
-          ' ORDER BY next_due_date', [todayMs])
+      .select(
+        'SELECT * FROM recurring_transactions'
+        ' WHERE deleted_at IS NULL AND paused = 0 AND next_due_date <= ?'
+        ' ORDER BY next_due_date',
+        [todayMs],
+      )
       .map(RecurringRow.fromRow)
       .toList();
 
@@ -877,25 +1071,32 @@ class AppDatabase {
     _db.execute(
       'UPDATE recurring_transactions SET deleted_at = ?, updated_at = ?, hlc = ?'
       ' WHERE id = ?',
-      [Clock.now().millisecondsSinceEpoch, Clock.now().millisecondsSinceEpoch, hlc, id],
+      [
+        Clock.now().millisecondsSinceEpoch,
+        Clock.now().millisecondsSinceEpoch,
+        hlc,
+        id,
+      ],
     );
-    appendOp(OplogRow(
-      entity: 'recurring_transactions',
-      entityId: id,
-      hlc: hlc,
-      payload: null,
-      packedSeq: null,
-    ));
+    appendOp(
+      OplogRow(
+        entity: 'recurring_transactions',
+        entityId: id,
+        hlc: hlc,
+        payload: null,
+        packedSeq: null,
+      ),
+    );
   }
 
   /// 排程列之 oplog 快照（整列；SDD §5.5.4）。
   OplogRow oplogForRecurring(RecurringRow r) => OplogRow(
-        entity: 'recurring_transactions',
-        entityId: r.id,
-        hlc: r.hlc,
-        payload: jsonEncode(r.toSnapshot()),
-        packedSeq: null,
-      );
+    entity: 'recurring_transactions',
+    entityId: r.id,
+    hlc: r.hlc,
+    payload: jsonEncode(r.toSnapshot()),
+    packedSeq: null,
+  );
 
   // ── 附件（FR-S4，schema v4；attachments 屬 sync_entity） ──
 
@@ -914,18 +1115,26 @@ class AppDatabase {
   }
 
   void insertAttachment(AttachmentRow a) => _db.execute(
-        'INSERT INTO attachments (id, transaction_id, sha256, mime, byte_size,'
-        ' created_at, hlc, deleted_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
-        [
-          a.id, a.transactionId, a.sha256, a.mime, a.byteSize,
-          a.createdAt, a.hlc, a.deletedAt,
-        ],
-      );
+    'INSERT INTO attachments (id, transaction_id, sha256, mime, byte_size,'
+    ' created_at, hlc, deleted_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
+    [
+      a.id,
+      a.transactionId,
+      a.sha256,
+      a.mime,
+      a.byteSize,
+      a.createdAt,
+      a.hlc,
+      a.deletedAt,
+    ],
+  );
 
   /// 交易之未刪除附件（S5 關聯斷言）。
   List<AttachmentRow> attachmentsForTransaction(String transactionId) => _db
-      .select('SELECT * FROM attachments WHERE transaction_id = ? AND deleted_at IS NULL',
-          [transactionId])
+      .select(
+        'SELECT * FROM attachments WHERE transaction_id = ? AND deleted_at IS NULL',
+        [transactionId],
+      )
       .map(AttachmentRow.fromRow)
       .toList();
 
@@ -938,10 +1147,18 @@ class AppDatabase {
   // ── 同步衝突事件（schema v1 sync_events；FR-Y5/AC-07） ────
 
   void insertSyncEvent(SyncEventRow e) => _db.execute(
-        'INSERT INTO sync_events (id, entity, entity_id, incoming_hlc, overwritten_row,'
-        ' created_at, read_at) VALUES (?, ?, ?, ?, ?, ?, ?)',
-        [e.id, e.entity, e.entityId, e.incomingHlc, e.overwrittenRow, e.createdAt, e.readAt],
-      );
+    'INSERT INTO sync_events (id, entity, entity_id, incoming_hlc, overwritten_row,'
+    ' created_at, read_at) VALUES (?, ?, ?, ?, ?, ?, ?)',
+    [
+      e.id,
+      e.entity,
+      e.entityId,
+      e.incomingHlc,
+      e.overwrittenRow,
+      e.createdAt,
+      e.readAt,
+    ],
+  );
 
   List<SyncEventRow> allSyncEvents() => _db
       .select('SELECT * FROM sync_events ORDER BY created_at, id')
@@ -953,58 +1170,181 @@ class AppDatabase {
   void applySnapshot(String entity, Map<String, Object?> row) {
     switch (entity) {
       case 'transactions':
-        _db.execute(_upsert('transactions', 'id', [
-          'kind','amount_minor','currency','fx_rate','account_id','to_account_id',
-          'category_id','merchant','note','tags','occurred_at','source',
-          'split_group_id','settlement_status','installment_plan_id','installment_seq',
-          'created_at','updated_at','hlc','deleted_at',
-        ]), [
-          row['id'], row['kind'], row['amount_minor'], row['currency'], row['fx_rate'],
-          row['account_id'], row['to_account_id'], row['category_id'], row['merchant'],
-          row['note'], row['tags'], row['occurred_at'], row['source'], row['split_group_id'],
-          row['settlement_status'], row['installment_plan_id'], row['installment_seq'],
-          row['created_at'], row['updated_at'], row['hlc'], row['deleted_at'],
-        ]);
+        _db.execute(
+          _upsert('transactions', 'id', [
+            'kind',
+            'amount_minor',
+            'currency',
+            'fx_rate',
+            'account_id',
+            'to_account_id',
+            'category_id',
+            'merchant',
+            'note',
+            'tags',
+            'occurred_at',
+            'source',
+            'split_group_id',
+            'settlement_status',
+            'installment_plan_id',
+            'installment_seq',
+            'created_at',
+            'updated_at',
+            'hlc',
+            'deleted_at',
+          ]),
+          [
+            row['id'],
+            row['kind'],
+            row['amount_minor'],
+            row['currency'],
+            row['fx_rate'],
+            row['account_id'],
+            row['to_account_id'],
+            row['category_id'],
+            row['merchant'],
+            row['note'],
+            row['tags'],
+            row['occurred_at'],
+            row['source'],
+            row['split_group_id'],
+            row['settlement_status'],
+            row['installment_plan_id'],
+            row['installment_seq'],
+            row['created_at'],
+            row['updated_at'],
+            row['hlc'],
+            row['deleted_at'],
+          ],
+        );
       case 'accounts':
-        _db.execute(_upsert('accounts', 'id', [
-          'type','name','currency','opening_amount_minor','color','icon','sort_order',
-          'archived','created_at','updated_at','hlc','deleted_at',
-        ]), [
-          row['id'], row['type'], row['name'], row['currency'], row['opening_amount_minor'],
-          row['color'], row['icon'], row['sort_order'], row['archived'],
-          row['created_at'], row['updated_at'], row['hlc'], row['deleted_at'],
-        ]);
+        _db.execute(
+          _upsert('accounts', 'id', [
+            'type',
+            'name',
+            'currency',
+            'opening_amount_minor',
+            'color',
+            'icon',
+            'sort_order',
+            'archived',
+            'created_at',
+            'updated_at',
+            'hlc',
+            'deleted_at',
+          ]),
+          [
+            row['id'],
+            row['type'],
+            row['name'],
+            row['currency'],
+            row['opening_amount_minor'],
+            row['color'],
+            row['icon'],
+            row['sort_order'],
+            row['archived'],
+            row['created_at'],
+            row['updated_at'],
+            row['hlc'],
+            row['deleted_at'],
+          ],
+        );
       case 'categories':
-        _db.execute(_upsert('categories', 'id', [
-          'kind','parent_id','name','icon','color','sort_order','is_system',
-          'created_at','updated_at','hlc','deleted_at',
-        ]), [
-          row['id'], row['kind'], row['parent_id'], row['name'], row['icon'],
-          row['color'], row['sort_order'], row['is_system'],
-          row['created_at'], row['updated_at'], row['hlc'], row['deleted_at'],
-        ]);
+        _db.execute(
+          _upsert('categories', 'id', [
+            'kind',
+            'parent_id',
+            'name',
+            'icon',
+            'color',
+            'sort_order',
+            'is_system',
+            'created_at',
+            'updated_at',
+            'hlc',
+            'deleted_at',
+          ]),
+          [
+            row['id'],
+            row['kind'],
+            row['parent_id'],
+            row['name'],
+            row['icon'],
+            row['color'],
+            row['sort_order'],
+            row['is_system'],
+            row['created_at'],
+            row['updated_at'],
+            row['hlc'],
+            row['deleted_at'],
+          ],
+        );
       case 'attachments':
-        _db.execute(_upsert('attachments', 'id', [
-          'transaction_id','sha256','mime','byte_size','created_at','hlc','deleted_at',
-        ]), [
-          row['id'], row['transaction_id'], row['sha256'], row['mime'], row['byte_size'],
-          row['created_at'], row['hlc'], row['deleted_at'],
-        ]);
+        _db.execute(
+          _upsert('attachments', 'id', [
+            'transaction_id',
+            'sha256',
+            'mime',
+            'byte_size',
+            'created_at',
+            'hlc',
+            'deleted_at',
+          ]),
+          [
+            row['id'],
+            row['transaction_id'],
+            row['sha256'],
+            row['mime'],
+            row['byte_size'],
+            row['created_at'],
+            row['hlc'],
+            row['deleted_at'],
+          ],
+        );
       case 'budgets':
-        _db.execute(_upsert('budgets', 'id', [
-          'category_id','amount_minor','period_start_day','rollover','created_at',
-          'updated_at','hlc','deleted_at',
-        ]), [
-          row['id'], row['category_id'], row['amount_minor'], row['period_start_day'],
-          row['rollover'], row['created_at'], row['updated_at'], row['hlc'], row['deleted_at'],
-        ]);
+        _db.execute(
+          _upsert('budgets', 'id', [
+            'category_id',
+            'amount_minor',
+            'period_start_day',
+            'rollover',
+            'created_at',
+            'updated_at',
+            'hlc',
+            'deleted_at',
+          ]),
+          [
+            row['id'],
+            row['category_id'],
+            row['amount_minor'],
+            row['period_start_day'],
+            row['rollover'],
+            row['created_at'],
+            row['updated_at'],
+            row['hlc'],
+            row['deleted_at'],
+          ],
+        );
       case 'income_goals':
-        _db.execute(_upsert('income_goals', 'id', [
-          'amount_minor','period_start_day','created_at','updated_at','hlc','deleted_at',
-        ]), [
-          row['id'], row['amount_minor'], row['period_start_day'],
-          row['created_at'], row['updated_at'], row['hlc'], row['deleted_at'],
-        ]);
+        _db.execute(
+          _upsert('income_goals', 'id', [
+            'amount_minor',
+            'period_start_day',
+            'created_at',
+            'updated_at',
+            'hlc',
+            'deleted_at',
+          ]),
+          [
+            row['id'],
+            row['amount_minor'],
+            row['period_start_day'],
+            row['created_at'],
+            row['updated_at'],
+            row['hlc'],
+            row['deleted_at'],
+          ],
+        );
       default:
         throw UnimplementedError('applySnapshot 未支援 entity：$entity（M5 範圍外）');
     }
@@ -1035,12 +1375,14 @@ class AppDatabase {
   // ── 同步日誌（SDD §5.5） ──────────────────────────────────
 
   void appendOp(OplogRow o) => _db.execute(
-        'INSERT INTO oplog (entity, entity_id, hlc, payload, packed_seq) VALUES (?, ?, ?, ?, ?)',
-        [o.entity, o.entityId, o.hlc, o.payload, o.packedSeq],
-      );
+    'INSERT INTO oplog (entity, entity_id, hlc, payload, packed_seq) VALUES (?, ?, ?, ?, ?)',
+    [o.entity, o.entityId, o.hlc, o.payload, o.packedSeq],
+  );
 
-  List<OplogRow> allOps() =>
-      _db.select('SELECT * FROM oplog ORDER BY seq').map(OplogRow.fromRow).toList();
+  List<OplogRow> allOps() => _db
+      .select('SELECT * FROM oplog ORDER BY seq')
+      .map(OplogRow.fromRow)
+      .toList();
 
   /// 未打包 ops（F07 push 資料源：packed_seq IS NULL，SDD §5.5.3）。
   List<OplogRow> unpackedOps() => _db
@@ -1050,15 +1392,15 @@ class AppDatabase {
 
   /// 標記未打包 ops 為已打包（bundle seq；SDD §5.5.3 push 收尾）。
   void markOpsPacked(int seq) => _db.execute(
-        'UPDATE oplog SET packed_seq = ? WHERE packed_seq IS NULL',
-        [seq],
-      );
+    'UPDATE oplog SET packed_seq = ? WHERE packed_seq IS NULL',
+    [seq],
+  );
 
   /// oplog 是否存在該實體之記錄（衝突偵測：本機曾寫入——FR-Y5）。
-  bool oplogHasEntityId(String entity, String id) => _db
-      .select('SELECT 1 FROM oplog WHERE entity = ? AND entity_id = ? LIMIT 1',
-          [entity, id])
-      .isNotEmpty;
+  bool oplogHasEntityId(String entity, String id) => _db.select(
+    'SELECT 1 FROM oplog WHERE entity = ? AND entity_id = ? LIMIT 1',
+    [entity, id],
+  ).isNotEmpty;
 
   /// 備份還原之全表清空（匯入前置；oplog 一併還原快照內容）。
   void clearTable(String table) => _db.execute('DELETE FROM $table');
@@ -1077,7 +1419,11 @@ class AppDatabase {
   ///
   /// [beforeOplog] 為測試 seam：於交易列插入後、oplog 追加前呼叫，拋錯即模擬
   /// 「中斷」，驗證整體 ROLLBACK 不產生孤兒（BDD 步驟：中斷模擬不產生孤兒）。
-  void saveTransactionWithOplog(TxRow t, OplogRow o, {void Function(TxRow)? beforeOplog}) {
+  void saveTransactionWithOplog(
+    TxRow t,
+    OplogRow o, {
+    void Function(TxRow)? beforeOplog,
+  }) {
     _db.execute('BEGIN');
     try {
       insertTransaction(t);
@@ -1102,9 +1448,18 @@ class AppDatabase {
         ' occurred_at = ?, settlement_status = ?, updated_at = ?, hlc = ?'
         ' WHERE id = ?',
         [
-          t.kind, t.amountMinor, t.accountId, t.toAccountId, t.categoryId,
-          t.merchant, t.note, t.occurredAt, t.settlementStatus, t.updatedAt,
-          t.hlc, t.id,
+          t.kind,
+          t.amountMinor,
+          t.accountId,
+          t.toAccountId,
+          t.categoryId,
+          t.merchant,
+          t.note,
+          t.occurredAt,
+          t.settlementStatus,
+          t.updatedAt,
+          t.hlc,
+          t.id,
         ],
       );
       _ftsReindex(t); // FR-R3：FTS5 影子索引隨寫入維護
@@ -1134,8 +1489,11 @@ class AppDatabase {
 
   /// 指定商家的未刪除交易（FR-Q4 同商家歷史分類）。
   List<TxRow> transactionsByMerchant(String merchant) => _db
-      .select('SELECT * FROM transactions WHERE merchant = ? AND deleted_at IS NULL'
-          ' ORDER BY occurred_at DESC', [merchant])
+      .select(
+        'SELECT * FROM transactions WHERE merchant = ? AND deleted_at IS NULL'
+        ' ORDER BY occurred_at DESC',
+        [merchant],
+      )
       .map(TxRow.fromRow)
       .toList();
 
@@ -1174,12 +1532,13 @@ class AppDatabase {
   int purgeTransactionsDeletedBefore(int cutoffMs) {
     _db.execute('BEGIN');
     try {
-      final count = _db
-          .select(
-              'SELECT COUNT(*) AS c FROM transactions'
-              ' WHERE deleted_at IS NOT NULL AND deleted_at <= ?',
-              [cutoffMs])
-          .first['c'] as int;
+      final count =
+          _db.select(
+                'SELECT COUNT(*) AS c FROM transactions'
+                ' WHERE deleted_at IS NOT NULL AND deleted_at <= ?',
+                [cutoffMs],
+              ).first['c']
+              as int;
       if (count > 0) {
         _db.execute(
           'DELETE FROM transactions WHERE deleted_at IS NOT NULL AND deleted_at <= ?',
@@ -1260,10 +1619,10 @@ class AppDatabase {
   }
 
   void setSetting(String key, String value) => _db.execute(
-        'INSERT INTO settings (key, value, updated_at) VALUES (?, ?, ?)'
-        ' ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at',
-        [key, value, DateTime.now().millisecondsSinceEpoch],
-      );
+    'INSERT INTO settings (key, value, updated_at) VALUES (?, ?, ?)'
+    ' ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at',
+    [key, value, DateTime.now().millisecondsSinceEpoch],
+  );
 
   String? getSetting(String key) {
     final rows = _db.select('SELECT value FROM settings WHERE key = ?', [key]);
@@ -1281,6 +1640,7 @@ class AccountRow {
     required this.currency,
     required this.openingAmountMinor,
     this.includeInTotals = true,
+    this.sortOrder,
     required this.archived,
     required this.createdAt,
     required this.updatedAt,
@@ -1296,59 +1656,66 @@ class AccountRow {
   /// 是否計入合併統計（SPEC FR-A2/A6/A7；預設 true——總覽資產/負債/淨值
   /// 僅計入 `includeInTotals && !archived` 之帳戶）。
   final bool includeInTotals;
+
+  /// 排序（帳戶管理長按拖曳維護；null＝未排序——排在已排序之後，
+  /// 新增帳戶不帶值即自然排在尾端）。
+  final int? sortOrder;
   final bool archived;
   final int createdAt;
   final int updatedAt;
   final String hlc;
 
   factory AccountRow.fromRow(Map<String, Object?> r) => AccountRow(
-        id: r['id'] as String,
-        type: r['type'] as String,
-        name: r['name'] as String,
-        currency: r['currency'] as String,
-        openingAmountMinor: r['opening_amount_minor'] as int,
-        includeInTotals: (r['include_in_totals'] as int? ?? 1) == 1,
-        archived: (r['archived'] as int) == 1,
-        createdAt: r['created_at'] as int,
-        updatedAt: r['updated_at'] as int,
-        hlc: r['hlc'] as String,
-      );
+    id: r['id'] as String,
+    type: r['type'] as String,
+    name: r['name'] as String,
+    currency: r['currency'] as String,
+    openingAmountMinor: r['opening_amount_minor'] as int,
+    includeInTotals: (r['include_in_totals'] as int? ?? 1) == 1,
+    sortOrder: r['sort_order'] as int?,
+    archived: (r['archived'] as int) == 1,
+    createdAt: r['created_at'] as int,
+    updatedAt: r['updated_at'] as int,
+    hlc: r['hlc'] as String,
+  );
 
   /// oplog payload 之整列快照（SDD §5.5.4）。
   Map<String, Object?> toSnapshot() => {
-        'id': id,
-        'type': type,
-        'name': name,
-        'currency': currency,
-        'opening_amount_minor': openingAmountMinor,
-        'include_in_totals': includeInTotals,
-        'archived': archived,
-        'created_at': createdAt,
-        'updated_at': updatedAt,
-        'hlc': hlc,
-      };
+    'id': id,
+    'type': type,
+    'name': name,
+    'currency': currency,
+    'opening_amount_minor': openingAmountMinor,
+    'include_in_totals': includeInTotals,
+    'sort_order': sortOrder,
+    'archived': archived,
+    'created_at': createdAt,
+    'updated_at': updatedAt,
+    'hlc': hlc,
+  };
 
   AccountRow copyWith({
     String? type,
     String? name,
     int? openingAmountMinor,
     bool? includeInTotals,
+    int? sortOrder,
     bool? archived,
     int? updatedAt,
     String? hlc,
-  }) =>
-      AccountRow(
-        id: id,
-        type: type ?? this.type,
-        name: name ?? this.name,
-        currency: currency,
-        openingAmountMinor: openingAmountMinor ?? this.openingAmountMinor,
-        includeInTotals: includeInTotals ?? this.includeInTotals,
-        archived: archived ?? this.archived,
-        createdAt: createdAt,
-        updatedAt: updatedAt ?? this.updatedAt,
-        hlc: hlc ?? this.hlc,
-      );
+  }) => AccountRow(
+    id: id,
+    type: type ?? this.type,
+    name: name ?? this.name,
+    currency: currency,
+    openingAmountMinor: openingAmountMinor ?? this.openingAmountMinor,
+    includeInTotals: includeInTotals ?? this.includeInTotals,
+    sortOrder: sortOrder ?? this.sortOrder,
+    archived: archived ?? this.archived,
+    createdAt: createdAt,
+    updatedAt: updatedAt ?? this.updatedAt,
+    hlc: hlc ?? this.hlc,
+  );
 }
 
 class CategoryRow {
@@ -1385,35 +1752,35 @@ class CategoryRow {
   final int? deletedAt;
 
   factory CategoryRow.fromRow(Map<String, Object?> r) => CategoryRow(
-        id: r['id'] as String,
-        kind: r['kind'] as String,
-        parentId: r['parent_id'] as String?,
-        name: r['name'] as String,
-        icon: r['icon'] as String?,
-        color: r['color'] as String?,
-        sortOrder: r['sort_order'] as int?,
-        isSystem: (r['is_system'] as int) == 1,
-        createdAt: r['created_at'] as int,
-        updatedAt: r['updated_at'] as int,
-        hlc: r['hlc'] as String,
-        deletedAt: r['deleted_at'] as int?,
-      );
+    id: r['id'] as String,
+    kind: r['kind'] as String,
+    parentId: r['parent_id'] as String?,
+    name: r['name'] as String,
+    icon: r['icon'] as String?,
+    color: r['color'] as String?,
+    sortOrder: r['sort_order'] as int?,
+    isSystem: (r['is_system'] as int) == 1,
+    createdAt: r['created_at'] as int,
+    updatedAt: r['updated_at'] as int,
+    hlc: r['hlc'] as String,
+    deletedAt: r['deleted_at'] as int?,
+  );
 
   /// oplog payload 之整列快照（SDD §5.5.4）。
   Map<String, Object?> toSnapshot() => {
-        'id': id,
-        'kind': kind,
-        'parent_id': parentId,
-        'name': name,
-        'icon': icon,
-        'color': color,
-        'sort_order': sortOrder,
-        'is_system': isSystem,
-        'created_at': createdAt,
-        'updated_at': updatedAt,
-        'hlc': hlc,
-        'deleted_at': deletedAt,
-      };
+    'id': id,
+    'kind': kind,
+    'parent_id': parentId,
+    'name': name,
+    'icon': icon,
+    'color': color,
+    'sort_order': sortOrder,
+    'is_system': isSystem,
+    'created_at': createdAt,
+    'updated_at': updatedAt,
+    'hlc': hlc,
+    'deleted_at': deletedAt,
+  };
 
   CategoryRow copyWith({
     String? name,
@@ -1424,21 +1791,20 @@ class CategoryRow {
     int? updatedAt,
     String? hlc,
     int? deletedAt,
-  }) =>
-      CategoryRow(
-        id: id,
-        kind: kind,
-        parentId: parentId,
-        name: name ?? this.name,
-        icon: icon ?? this.icon,
-        color: color ?? this.color,
-        sortOrder: sortOrder ?? this.sortOrder,
-        isSystem: isSystem ?? this.isSystem,
-        createdAt: createdAt,
-        updatedAt: updatedAt ?? this.updatedAt,
-        hlc: hlc ?? this.hlc,
-        deletedAt: deletedAt ?? this.deletedAt,
-      );
+  }) => CategoryRow(
+    id: id,
+    kind: kind,
+    parentId: parentId,
+    name: name ?? this.name,
+    icon: icon ?? this.icon,
+    color: color ?? this.color,
+    sortOrder: sortOrder ?? this.sortOrder,
+    isSystem: isSystem ?? this.isSystem,
+    createdAt: createdAt,
+    updatedAt: updatedAt ?? this.updatedAt,
+    hlc: hlc ?? this.hlc,
+    deletedAt: deletedAt ?? this.deletedAt,
+  );
 }
 
 class TxRow {
@@ -1498,26 +1864,26 @@ class TxRow {
   final int? deletedAt;
 
   factory TxRow.fromRow(Map<String, Object?> r) => TxRow(
-        id: r['id'] as String,
-        kind: r['kind'] as String,
-        amountMinor: r['amount_minor'] as int,
-        currency: r['currency'] as String,
-        fxRate: r['fx_rate'] as double?,
-        accountId: r['account_id'] as String,
-        toAccountId: r['to_account_id'] as String?,
-        categoryId: r['category_id'] as String?,
-        merchant: r['merchant'] as String?,
-        note: r['note'] as String?,
-        occurredAt: r['occurred_at'] as int,
-        source: r['source'] as String,
-        settlementStatus: r['settlement_status'] as String,
-        splitGroupId: r['split_group_id'] as String?,
-        installmentSeq: r['installment_seq'] as int?,
-        createdAt: r['created_at'] as int,
-        updatedAt: r['updated_at'] as int,
-        hlc: r['hlc'] as String,
-        deletedAt: r['deleted_at'] as int?,
-      );
+    id: r['id'] as String,
+    kind: r['kind'] as String,
+    amountMinor: r['amount_minor'] as int,
+    currency: r['currency'] as String,
+    fxRate: r['fx_rate'] as double?,
+    accountId: r['account_id'] as String,
+    toAccountId: r['to_account_id'] as String?,
+    categoryId: r['category_id'] as String?,
+    merchant: r['merchant'] as String?,
+    note: r['note'] as String?,
+    occurredAt: r['occurred_at'] as int,
+    source: r['source'] as String,
+    settlementStatus: r['settlement_status'] as String,
+    splitGroupId: r['split_group_id'] as String?,
+    installmentSeq: r['installment_seq'] as int?,
+    createdAt: r['created_at'] as int,
+    updatedAt: r['updated_at'] as int,
+    hlc: r['hlc'] as String,
+    deletedAt: r['deleted_at'] as int?,
+  );
 
   /// 複製並覆寫（交易編輯；PM 2026-10-24）。可空欄位以 clearX 明確清空。
   TxRow copyWith({
@@ -1537,51 +1903,50 @@ class TxRow {
     int? updatedAt,
     String? hlc,
     int? deletedAt,
-  }) =>
-      TxRow(
-        id: id,
-        kind: kind ?? this.kind,
-        amountMinor: amountMinor ?? this.amountMinor,
-        currency: currency,
-        fxRate: fxRate,
-        accountId: accountId ?? this.accountId,
-        toAccountId: clearToAccount ? null : (toAccountId ?? this.toAccountId),
-        categoryId: clearCategory ? null : (categoryId ?? this.categoryId),
-        merchant: clearMerchant ? null : (merchant ?? this.merchant),
-        note: clearNote ? null : (note ?? this.note),
-        occurredAt: occurredAt ?? this.occurredAt,
-        source: source,
-        settlementStatus: settlementStatus ?? this.settlementStatus,
-        splitGroupId: splitGroupId,
-        installmentSeq: installmentSeq,
-        createdAt: createdAt,
-        updatedAt: updatedAt ?? this.updatedAt,
-        hlc: hlc ?? this.hlc,
-        deletedAt: deletedAt ?? this.deletedAt,
-      );
+  }) => TxRow(
+    id: id,
+    kind: kind ?? this.kind,
+    amountMinor: amountMinor ?? this.amountMinor,
+    currency: currency,
+    fxRate: fxRate,
+    accountId: accountId ?? this.accountId,
+    toAccountId: clearToAccount ? null : (toAccountId ?? this.toAccountId),
+    categoryId: clearCategory ? null : (categoryId ?? this.categoryId),
+    merchant: clearMerchant ? null : (merchant ?? this.merchant),
+    note: clearNote ? null : (note ?? this.note),
+    occurredAt: occurredAt ?? this.occurredAt,
+    source: source,
+    settlementStatus: settlementStatus ?? this.settlementStatus,
+    splitGroupId: splitGroupId,
+    installmentSeq: installmentSeq,
+    createdAt: createdAt,
+    updatedAt: updatedAt ?? this.updatedAt,
+    hlc: hlc ?? this.hlc,
+    deletedAt: deletedAt ?? this.deletedAt,
+  );
 
   /// oplog payload 之整列快照（SDD §5.5.4：非欄位 diff，套用冪等）。
   Map<String, Object?> toSnapshot() => {
-        'id': id,
-        'kind': kind,
-        'amount_minor': amountMinor,
-        'currency': currency,
-        'fx_rate': fxRate,
-        'account_id': accountId,
-        'to_account_id': toAccountId,
-        'category_id': categoryId,
-        'merchant': merchant,
-        'note': note,
-        'occurred_at': occurredAt,
-        'source': source,
-        'settlement_status': settlementStatus,
-        'split_group_id': splitGroupId,
-        'installment_seq': installmentSeq,
-        'created_at': createdAt,
-        'updated_at': updatedAt,
-        'hlc': hlc,
-        'deleted_at': deletedAt,
-      };
+    'id': id,
+    'kind': kind,
+    'amount_minor': amountMinor,
+    'currency': currency,
+    'fx_rate': fxRate,
+    'account_id': accountId,
+    'to_account_id': toAccountId,
+    'category_id': categoryId,
+    'merchant': merchant,
+    'note': note,
+    'occurred_at': occurredAt,
+    'source': source,
+    'settlement_status': settlementStatus,
+    'split_group_id': splitGroupId,
+    'installment_seq': installmentSeq,
+    'created_at': createdAt,
+    'updated_at': updatedAt,
+    'hlc': hlc,
+    'deleted_at': deletedAt,
+  };
 }
 
 /// 預算列（schema v2，data-spec.dbml budgets；category_id NULL＝總預算 FR-B2）。
@@ -1611,27 +1976,27 @@ class BudgetRow {
   final String hlc;
 
   factory BudgetRow.fromRow(Map<String, Object?> r) => BudgetRow(
-        id: r['id'] as String,
-        categoryId: r['category_id'] as String?,
-        amountMinor: r['amount_minor'] as int,
-        periodStartDay: r['period_start_day'] as int,
-        rollover: (r['rollover'] as int) == 1,
-        createdAt: r['created_at'] as int,
-        updatedAt: r['updated_at'] as int,
-        hlc: r['hlc'] as String,
-      );
+    id: r['id'] as String,
+    categoryId: r['category_id'] as String?,
+    amountMinor: r['amount_minor'] as int,
+    periodStartDay: r['period_start_day'] as int,
+    rollover: (r['rollover'] as int) == 1,
+    createdAt: r['created_at'] as int,
+    updatedAt: r['updated_at'] as int,
+    hlc: r['hlc'] as String,
+  );
 
   /// oplog payload 之整列快照（SDD §5.5.4）。
   Map<String, Object?> toSnapshot() => {
-        'id': id,
-        'category_id': categoryId,
-        'amount_minor': amountMinor,
-        'period_start_day': periodStartDay,
-        'rollover': rollover,
-        'created_at': createdAt,
-        'updated_at': updatedAt,
-        'hlc': hlc,
-      };
+    'id': id,
+    'category_id': categoryId,
+    'amount_minor': amountMinor,
+    'period_start_day': periodStartDay,
+    'rollover': rollover,
+    'created_at': createdAt,
+    'updated_at': updatedAt,
+    'hlc': hlc,
+  };
 }
 
 /// 收入目標列（schema v2，data-spec.dbml income_goals；單一目標模型 FR-B6）。
@@ -1653,23 +2018,23 @@ class IncomeGoalRow {
   final String hlc;
 
   factory IncomeGoalRow.fromRow(Map<String, Object?> r) => IncomeGoalRow(
-        id: r['id'] as String,
-        amountMinor: r['amount_minor'] as int,
-        periodStartDay: r['period_start_day'] as int,
-        createdAt: r['created_at'] as int,
-        updatedAt: r['updated_at'] as int,
-        hlc: r['hlc'] as String,
-      );
+    id: r['id'] as String,
+    amountMinor: r['amount_minor'] as int,
+    periodStartDay: r['period_start_day'] as int,
+    createdAt: r['created_at'] as int,
+    updatedAt: r['updated_at'] as int,
+    hlc: r['hlc'] as String,
+  );
 
   /// oplog payload 之整列快照（SDD §5.5.4）。
   Map<String, Object?> toSnapshot() => {
-        'id': id,
-        'amount_minor': amountMinor,
-        'period_start_day': periodStartDay,
-        'created_at': createdAt,
-        'updated_at': updatedAt,
-        'hlc': hlc,
-      };
+    'id': id,
+    'amount_minor': amountMinor,
+    'period_start_day': periodStartDay,
+    'created_at': createdAt,
+    'updated_at': updatedAt,
+    'hlc': hlc,
+  };
 }
 
 /// 信用卡明細列（schema v3，data-spec.dbml credit_card_details；FR-A3）。
@@ -1705,7 +2070,8 @@ class CreditCardDetailRow {
   /// 結帳日修改自下期生效（FR-A3/S4.11）。
   final int? effectiveFrom;
 
-  factory CreditCardDetailRow.fromRow(Map<String, Object?> r) => CreditCardDetailRow(
+  factory CreditCardDetailRow.fromRow(Map<String, Object?> r) =>
+      CreditCardDetailRow(
         accountId: r['account_id'] as String,
         last4: r['last4'] as String?,
         statementDay: r['statement_day'] as int,
@@ -1756,43 +2122,43 @@ class StatementRow {
   final int? deletedAt;
 
   factory StatementRow.fromRow(Map<String, Object?> r) => StatementRow(
-        id: r['id'] as String,
-        accountId: r['account_id'] as String,
-        periodStart: r['period_start'] as int,
-        periodEnd: r['period_end'] as int,
-        statementDate: r['statement_date'] as int,
-        dueDate: r['due_date'] as int,
-        totalMinor: r['total_minor'] as int,
-        paidMinor: r['paid_minor'] as int,
-        status: r['status'] as String,
-        paidAt: r['paid_at'] as int?,
-        overdueNotified: (r['overdue_notified'] as int) == 1,
-        createdAt: r['created_at'] as int,
-        updatedAt: r['updated_at'] as int,
-        hlc: r['hlc'] as String,
-        deletedAt: r['deleted_at'] as int?,
-      );
+    id: r['id'] as String,
+    accountId: r['account_id'] as String,
+    periodStart: r['period_start'] as int,
+    periodEnd: r['period_end'] as int,
+    statementDate: r['statement_date'] as int,
+    dueDate: r['due_date'] as int,
+    totalMinor: r['total_minor'] as int,
+    paidMinor: r['paid_minor'] as int,
+    status: r['status'] as String,
+    paidAt: r['paid_at'] as int?,
+    overdueNotified: (r['overdue_notified'] as int) == 1,
+    createdAt: r['created_at'] as int,
+    updatedAt: r['updated_at'] as int,
+    hlc: r['hlc'] as String,
+    deletedAt: r['deleted_at'] as int?,
+  );
 
   /// 剩餘應繳。
   int get remainingMinor => totalMinor - paidMinor;
 
   Map<String, Object?> toSnapshot() => {
-        'id': id,
-        'account_id': accountId,
-        'period_start': periodStart,
-        'period_end': periodEnd,
-        'statement_date': statementDate,
-        'due_date': dueDate,
-        'total_minor': totalMinor,
-        'paid_minor': paidMinor,
-        'status': status,
-        'paid_at': paidAt,
-        'overdue_notified': overdueNotified,
-        'created_at': createdAt,
-        'updated_at': updatedAt,
-        'hlc': hlc,
-        'deleted_at': deletedAt,
-      };
+    'id': id,
+    'account_id': accountId,
+    'period_start': periodStart,
+    'period_end': periodEnd,
+    'statement_date': statementDate,
+    'due_date': dueDate,
+    'total_minor': totalMinor,
+    'paid_minor': paidMinor,
+    'status': status,
+    'paid_at': paidAt,
+    'overdue_notified': overdueNotified,
+    'created_at': createdAt,
+    'updated_at': updatedAt,
+    'hlc': hlc,
+    'deleted_at': deletedAt,
+  };
 }
 
 /// 分期計畫列（schema v3，FR-C7）。
@@ -1864,27 +2230,27 @@ class AttachmentRow {
   final int? deletedAt;
 
   factory AttachmentRow.fromRow(Map<String, Object?> r) => AttachmentRow(
-        id: r['id'] as String,
-        transactionId: r['transaction_id'] as String,
-        sha256: r['sha256'] as String,
-        mime: r['mime'] as String?,
-        byteSize: r['byte_size'] as int?,
-        createdAt: r['created_at'] as int,
-        hlc: r['hlc'] as String,
-        deletedAt: r['deleted_at'] as int?,
-      );
+    id: r['id'] as String,
+    transactionId: r['transaction_id'] as String,
+    sha256: r['sha256'] as String,
+    mime: r['mime'] as String?,
+    byteSize: r['byte_size'] as int?,
+    createdAt: r['created_at'] as int,
+    hlc: r['hlc'] as String,
+    deletedAt: r['deleted_at'] as int?,
+  );
 
   /// oplog payload 之整列快照（SDD §5.5.4）。
   Map<String, Object?> toSnapshot() => {
-        'id': id,
-        'transaction_id': transactionId,
-        'sha256': sha256,
-        'mime': mime,
-        'byte_size': byteSize,
-        'created_at': createdAt,
-        'hlc': hlc,
-        'deleted_at': deletedAt,
-      };
+    'id': id,
+    'transaction_id': transactionId,
+    'sha256': sha256,
+    'mime': mime,
+    'byte_size': byteSize,
+    'created_at': createdAt,
+    'hlc': hlc,
+    'deleted_at': deletedAt,
+  };
 }
 
 /// 定期交易排程列（schema v5，data-spec.dbml recurring_transactions；FR-T5 提醒確認制）。
@@ -1946,49 +2312,49 @@ class RecurringRow {
   final int? deletedAt;
 
   factory RecurringRow.fromRow(Map<String, Object?> r) => RecurringRow(
-        id: r['id'] as String,
-        name: r['name'] as String,
-        kind: r['kind'] as String,
-        amountMinor: r['amount_minor'] as int,
-        accountId: r['account_id'] as String,
-        categoryId: r['category_id'] as String,
-        frequency: r['frequency'] as String,
-        intervalDays: r['interval_days'] as int?,
-        anchorDate: r['anchor_date'] as int,
-        endType: r['end_type'] as String,
-        endCount: r['end_count'] as int?,
-        endDate: r['end_date'] as int?,
-        nextDueDate: r['next_due_date'] as int,
-        reminderCount: r['reminder_count'] as int,
-        paused: (r['paused'] as int) == 1,
-        createdAt: r['created_at'] as int,
-        updatedAt: r['updated_at'] as int,
-        hlc: r['hlc'] as String,
-        deletedAt: r['deleted_at'] as int?,
-      );
+    id: r['id'] as String,
+    name: r['name'] as String,
+    kind: r['kind'] as String,
+    amountMinor: r['amount_minor'] as int,
+    accountId: r['account_id'] as String,
+    categoryId: r['category_id'] as String,
+    frequency: r['frequency'] as String,
+    intervalDays: r['interval_days'] as int?,
+    anchorDate: r['anchor_date'] as int,
+    endType: r['end_type'] as String,
+    endCount: r['end_count'] as int?,
+    endDate: r['end_date'] as int?,
+    nextDueDate: r['next_due_date'] as int,
+    reminderCount: r['reminder_count'] as int,
+    paused: (r['paused'] as int) == 1,
+    createdAt: r['created_at'] as int,
+    updatedAt: r['updated_at'] as int,
+    hlc: r['hlc'] as String,
+    deletedAt: r['deleted_at'] as int?,
+  );
 
   /// oplog payload 之整列快照（SDD §5.5.4）。
   Map<String, Object?> toSnapshot() => {
-        'id': id,
-        'name': name,
-        'kind': kind,
-        'amount_minor': amountMinor,
-        'account_id': accountId,
-        'category_id': categoryId,
-        'frequency': frequency,
-        'interval_days': intervalDays,
-        'anchor_date': anchorDate,
-        'end_type': endType,
-        'end_count': endCount,
-        'end_date': endDate,
-        'next_due_date': nextDueDate,
-        'reminder_count': reminderCount,
-        'paused': paused ? 1 : 0,
-        'created_at': createdAt,
-        'updated_at': updatedAt,
-        'hlc': hlc,
-        'deleted_at': deletedAt,
-      };
+    'id': id,
+    'name': name,
+    'kind': kind,
+    'amount_minor': amountMinor,
+    'account_id': accountId,
+    'category_id': categoryId,
+    'frequency': frequency,
+    'interval_days': intervalDays,
+    'anchor_date': anchorDate,
+    'end_type': endType,
+    'end_count': endCount,
+    'end_date': endDate,
+    'next_due_date': nextDueDate,
+    'reminder_count': reminderCount,
+    'paused': paused ? 1 : 0,
+    'created_at': createdAt,
+    'updated_at': updatedAt,
+    'hlc': hlc,
+    'deleted_at': deletedAt,
+  };
 }
 
 /// 同步衝突事件列（schema v1 sync_events；FR-Y5——LWW 落敗被覆蓋內容唯讀快照）。
@@ -2016,14 +2382,14 @@ class SyncEventRow {
   final int? readAt;
 
   factory SyncEventRow.fromRow(Map<String, Object?> r) => SyncEventRow(
-        id: r['id'] as String,
-        entity: r['entity'] as String,
-        entityId: r['entity_id'] as String,
-        incomingHlc: r['incoming_hlc'] as String,
-        overwrittenRow: r['overwritten_row'] as String?,
-        createdAt: r['created_at'] as int,
-        readAt: r['read_at'] as int?,
-      );
+    id: r['id'] as String,
+    entity: r['entity'] as String,
+    entityId: r['entity_id'] as String,
+    incomingHlc: r['incoming_hlc'] as String,
+    overwrittenRow: r['overwritten_row'] as String?,
+    createdAt: r['created_at'] as int,
+    readAt: r['read_at'] as int?,
+  );
 }
 
 class OplogRow {
@@ -2044,11 +2410,11 @@ class OplogRow {
   final int? packedSeq;
 
   factory OplogRow.fromRow(Map<String, Object?> r) => OplogRow(
-        seq: r['seq'] as int,
-        entity: r['entity'] as String,
-        entityId: r['entity_id'] as String,
-        hlc: r['hlc'] as String,
-        payload: r['payload'] as String?,
-        packedSeq: r['packed_seq'] as int?,
-      );
+    seq: r['seq'] as int,
+    entity: r['entity'] as String,
+    entityId: r['entity_id'] as String,
+    hlc: r['hlc'] as String,
+    payload: r['payload'] as String?,
+    packedSeq: r['packed_seq'] as int?,
+  );
 }

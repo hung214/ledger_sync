@@ -8,7 +8,11 @@ import '../../../domain/services/balance_calculator.dart';
 import '../../theme/app_theme.dart';
 
 /// 帳戶管理頁（SPEC FR-A7；SDD §8 設定群）：
-/// 列表（名稱/類型/餘額/是否計入合併）→ 新增／編輯／刪除／封存。
+/// 列表（名稱/類型/餘額/是否計入合併）→ 新增／編輯／刪除／封存／**排序**。
+///
+/// **長按拖曳排序**（PM 2026-12-04）：sort_order 連續化（AccountService
+/// .applyOrder）——明細頁帳戶 chips／總覽／快記之帳戶列表順序皆跟隨
+/// （allAccounts `ORDER BY sort_order IS NULL, sort_order`）。
 ///
 /// 測試 keys（dsl §4.5）：acct-add／acct-name／acct-type／acct-opening／
 /// acct-include-totals／acct-row-{name}／acct-edit-{name}／acct-delete-{name}。
@@ -45,9 +49,10 @@ class _AccountSettingsPageState extends ConsumerState<AccountSettingsPage> {
         : db.allAccounts().firstWhere((a) => a.id == editId);
     final nameCtrl = TextEditingController(text: existing?.name ?? '');
     final openingCtrl = TextEditingController(
-        text: existing == null
-            ? ''
-            : NumberFormat('#,###').format(existing.openingAmountMinor));
+      text: existing == null
+          ? ''
+          : NumberFormat('#,###').format(existing.openingAmountMinor),
+    );
     var type = existing?.type ?? 'cash';
     var includeInTotals = existing?.includeInTotals ?? true;
     var archived = existing?.archived ?? false;
@@ -58,26 +63,36 @@ class _AccountSettingsPageState extends ConsumerState<AccountSettingsPage> {
       builder: (sheetCtx) => StatefulBuilder(
         builder: (sheetCtx, setSheet) => Padding(
           padding: EdgeInsets.fromLTRB(
-              16, 16, 16, 16 + MediaQuery.of(sheetCtx).viewInsets.bottom),
+            16,
+            16,
+            16,
+            16 + MediaQuery.of(sheetCtx).viewInsets.bottom,
+          ),
           child: Column(
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Text(existing == null ? '新增帳戶' : '編輯帳戶',
-                  style: Theme.of(sheetCtx).textTheme.titleMedium),
+              Text(
+                existing == null ? '新增帳戶' : '編輯帳戶',
+                style: Theme.of(sheetCtx).textTheme.titleMedium,
+              ),
               const SizedBox(height: 12),
               TextField(
                 key: const Key('acct-name'),
                 controller: nameCtrl,
                 decoration: const InputDecoration(
-                    labelText: '帳戶名稱', border: OutlineInputBorder()),
+                  labelText: '帳戶名稱',
+                  border: OutlineInputBorder(),
+                ),
               ),
               const SizedBox(height: 12),
               DropdownButtonFormField<String>(
                 key: const Key('acct-type'),
                 initialValue: type,
                 decoration: const InputDecoration(
-                    labelText: '帳戶類型', border: OutlineInputBorder()),
+                  labelText: '帳戶類型',
+                  border: OutlineInputBorder(),
+                ),
                 items: const [
                   DropdownMenuItem(value: 'cash', child: Text('現金')),
                   DropdownMenuItem(value: 'bank', child: Text('銀行')),
@@ -93,7 +108,9 @@ class _AccountSettingsPageState extends ConsumerState<AccountSettingsPage> {
                 controller: openingCtrl,
                 keyboardType: TextInputType.number,
                 decoration: const InputDecoration(
-                    labelText: '期初餘額', border: OutlineInputBorder()),
+                  labelText: '期初餘額',
+                  border: OutlineInputBorder(),
+                ),
               ),
               SwitchListTile(
                 key: const Key('acct-include-totals'),
@@ -121,16 +138,17 @@ class _AccountSettingsPageState extends ConsumerState<AccountSettingsPage> {
                     onPressed: () {
                       final name = nameCtrl.text.trim();
                       if (name.isEmpty) return;
-                      final opening = int.tryParse(
-                              openingCtrl.text.replaceAll(',', '')) ??
+                      final opening =
+                          int.tryParse(openingCtrl.text.replaceAll(',', '')) ??
                           0;
                       try {
                         if (existing == null) {
                           _service.create(
-                              type: type,
-                              name: name,
-                              openingMinor: opening,
-                              includeInTotals: includeInTotals);
+                            type: type,
+                            name: name,
+                            openingMinor: opening,
+                            includeInTotals: includeInTotals,
+                          );
                         } else {
                           _service.update(
                             editId!,
@@ -161,19 +179,23 @@ class _AccountSettingsPageState extends ConsumerState<AccountSettingsPage> {
 
   Future<void> _delete(String id, String name) async {
     final db = ref.read(dbProvider);
-    final txCount = db.select(
-            'SELECT COUNT(*) c FROM transactions '
-            "WHERE deleted_at IS NULL AND (account_id = ? OR to_account_id = ?)",
-            [id, id])
-        .first['c'] as int;
+    final txCount =
+        db.select(
+              'SELECT COUNT(*) c FROM transactions '
+              "WHERE deleted_at IS NULL AND (account_id = ? OR to_account_id = ?)",
+              [id, id],
+            ).first['c']
+            as int;
     final ok = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
         title: Text('刪除「$name」？'),
-        content: Text(txCount == 0
-            ? '此帳戶沒有交易。刪除後無法從帳戶列表復原（可重新新增）。'
-            : '將**同時刪除此帳戶相關的 $txCount 筆交易**'
-                '（可在「設定→最近刪除」還原；雲端同步會一併生效）。'),
+        content: Text(
+          txCount == 0
+              ? '此帳戶沒有交易。刪除後無法從帳戶列表復原（可重新新增）。'
+              : '將**同時刪除此帳戶相關的 $txCount 筆交易**'
+                    '（可在「設定→最近刪除」還原；雲端同步會一併生效）。',
+        ),
         actions: [
           TextButton(
             key: const Key('acct-delete-cancel'),
@@ -183,7 +205,8 @@ class _AccountSettingsPageState extends ConsumerState<AccountSettingsPage> {
           FilledButton(
             key: const Key('acct-delete-confirm'),
             style: FilledButton.styleFrom(
-                backgroundColor: Theme.of(ctx).colorScheme.error),
+              backgroundColor: Theme.of(ctx).colorScheme.error,
+            ),
             onPressed: () => Navigator.pop(ctx, true),
             child: const Text('刪除'),
           ),
@@ -221,64 +244,104 @@ class _AccountSettingsPageState extends ConsumerState<AccountSettingsPage> {
           if (_message != null)
             Padding(
               padding: const EdgeInsets.all(12),
-              child: Text(_message!,
-                  style: TextStyle(color: Theme.of(context).colorScheme.error)),
+              child: Text(
+                _message!,
+                style: TextStyle(color: Theme.of(context).colorScheme.error),
+              ),
             ),
           Expanded(
-            child: ListView(
-              padding: const EdgeInsets.all(12),
+            // **長按拖曳排序**（PM 2026-12-04）：寫入 accounts.sort_order——
+            // 明細頁帳戶 chips 等所有帳戶列表即時跟隨。ReorderableDelayed
+            // DragStartListener＝各平台統一「長壓」啟動拖曳（含桌面 web）。
+            child: ReorderableListView(
+              buildDefaultDragHandles: false,
+              padding: const EdgeInsets.fromLTRB(12, 4, 12, 84),
+              proxyDecorator: (child, index, animation) => AnimatedBuilder(
+                animation: animation,
+                builder: (context, child) => Material(
+                  elevation: 6,
+                  borderRadius: BorderRadius.circular(12),
+                  shadowColor: Theme.of(context).colorScheme.shadow,
+                  child: child,
+                ),
+                child: child,
+              ),
+              onReorderItem: (from, to) {
+                final ids = [for (final a in accounts) a.id];
+                final moved = ids.removeAt(from);
+                ids.insert(to, moved);
+                _service.applyOrder(ids);
+                _refresh();
+              },
               children: [
-                for (final a in accounts)
-                  Card(
-                    child: ListTile(
-                      key: Key('acct-row-${a.name}'),
-                      leading: Icon(switch (a.type) {
-                        'cash' => Icons.payments_outlined,
-                        'bank' => Icons.account_balance_outlined,
-                        'credit' => Icons.credit_card,
-                        'ewallet' => Icons.contactless_outlined,
-                        _ => Icons.account_balance_wallet_outlined,
-                      }),
-                      title: Text(a.name),
-                      subtitle: Text(
-                        '${_typeLabel(a.type)}'
-                        ' · 餘額 ${fmt.format(calc.assetBalance(account: accountEntity(a), txs: txs))}'
-                        '${a.archived ? ' · 已封存' : ''}',
-                      ),
-                      trailing: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          if (!a.includeInTotals)
-                            Container(
-                              key: const Key('acct-excluded-badge'),
-                              padding: const EdgeInsets.symmetric(
-                                  horizontal: 6, vertical: 2),
-                              decoration: BoxDecoration(
-                                color: tokens.subText.withValues(alpha: 0.14),
-                                borderRadius: BorderRadius.circular(8),
-                              ),
-                              child: Text('不計入合併',
+                for (final (i, a) in accounts.indexed)
+                  ReorderableDelayedDragStartListener(
+                    key: Key('acct-row-${a.name}'),
+                    index: i,
+                    child: Card(
+                      child: ListTile(
+                        leading: Icon(switch (a.type) {
+                          'cash' => Icons.payments_outlined,
+                          'bank' => Icons.account_balance_outlined,
+                          'credit' => Icons.credit_card,
+                          'ewallet' => Icons.contactless_outlined,
+                          _ => Icons.account_balance_wallet_outlined,
+                        }),
+                        title: Text(a.name),
+                        subtitle: Text(
+                          '${_typeLabel(a.type)}'
+                          ' · 餘額 ${fmt.format(calc.assetBalance(account: accountEntity(a), txs: txs))}'
+                          '${a.archived ? ' · 已封存' : ''}',
+                        ),
+                        trailing: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            if (!a.includeInTotals)
+                              Container(
+                                key: const Key('acct-excluded-badge'),
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 6,
+                                  vertical: 2,
+                                ),
+                                decoration: BoxDecoration(
+                                  color: tokens.subText.withValues(alpha: 0.14),
+                                  borderRadius: BorderRadius.circular(8),
+                                ),
+                                child: Text(
+                                  '不計入合併',
                                   style: TextStyle(
-                                      fontSize: 11, color: tokens.subText)),
+                                    fontSize: 11,
+                                    color: tokens.subText,
+                                  ),
+                                ),
+                              ),
+                            IconButton(
+                              key: Key('acct-edit-${a.name}'),
+                              tooltip: '編輯',
+                              onPressed: () => _openForm(editId: a.id),
+                              icon: const Icon(Icons.edit_outlined),
                             ),
-                          IconButton(
-                            key: Key('acct-edit-${a.name}'),
-                            tooltip: '編輯',
-                            onPressed: () => _openForm(editId: a.id),
-                            icon: const Icon(Icons.edit_outlined),
-                          ),
-                          IconButton(
-                            key: Key('acct-delete-${a.name}'),
-                            tooltip: '刪除',
-                            onPressed: () => _delete(a.id, a.name),
-                            icon: const Icon(Icons.delete_outline),
-                          ),
-                        ],
+                            IconButton(
+                              key: Key('acct-delete-${a.name}'),
+                              tooltip: '刪除',
+                              onPressed: () => _delete(a.id, a.name),
+                              icon: const Icon(Icons.delete_outline),
+                            ),
+                          ],
+                        ),
                       ),
                     ),
                   ),
-                const SizedBox(height: 72),
               ],
+            ),
+          ),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+            child: Text(
+              '長按帳戶卡片上下拖曳可調整順序——明細頁帳戶按鈕等列表同步此順序',
+              textAlign: TextAlign.center,
+              style: Theme.of(context).textTheme.bodySmall
+                  ?.copyWith(color: tokens.subText),
             ),
           ),
         ],
@@ -287,10 +350,10 @@ class _AccountSettingsPageState extends ConsumerState<AccountSettingsPage> {
   }
 
   String _typeLabel(String type) => switch (type) {
-        'cash' => '現金',
-        'bank' => '銀行',
-        'credit' => '信用卡',
-        'ewallet' => '電子支付／票證',
-        _ => '其他',
-      };
+    'cash' => '現金',
+    'bank' => '銀行',
+    'credit' => '信用卡',
+    'ewallet' => '電子支付／票證',
+    _ => '其他',
+  };
 }
