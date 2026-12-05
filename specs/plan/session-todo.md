@@ -19,6 +19,7 @@
 - [x] 教學文件 `specs/plan/private-repo-migration.md`（架構/設定/日常/
   發版/維運/疑難排解/誠實聲明）
 - [x] 發佈已觸發：main 快進至 0.7.0（97308c1）→ Actions 建置中
+- [x] **遷移完成驗證 ✓**：公開 gh-pages＝V0.7.0（版本戳 ×2）＋**Release v0.7.0 五產物**（Android APK 82MB／iOS IPA 12MB（未簽名）／macOS DMG 28MB／Windows exe 12MB＋zip 15MB）——管線端到端運作
 - [x] 發佈管線除錯（三連坑，全修）：
   ①publish.yml YAML 語法錯誤——build-android 的讀版本號被我寫成
   單行 run（值內含「version: 」冒號空格＝解析爆炸）→ 改多行區塊
