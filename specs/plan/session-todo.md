@@ -19,8 +19,14 @@
 - [x] 教學文件 `specs/plan/private-repo-migration.md`（架構/設定/日常/
   發版/維運/疑難排解/誠實聲明）
 - [x] 發佈已觸發：main 快進至 0.7.0（97308c1）→ Actions 建置中
+- [x] 發佈管線除錯（三連坑，全修）：
+  ①publish.yml YAML 語法錯誤——build-android 的讀版本號被我寫成
+  單行 run（值內含「version: 」冒號空格＝解析爆炸）→ 改多行區塊
+  ②gh-pages 推送的 git 身份設在 clone 前（錯 repo）→ 移到 public-web 內
+  ③建置未鎖 flutter 3.47.7 → CI 抓最新 stable＝AGP 9.1.1 驗證失敗
+  （本機鎖 3.47.7 所以本機可建）→ 全部建置 job 補 flutter-version 釘版
 - [ ] 驗證：公開 gh-pages 出現 V0.7.0＋Release v0.7.0（四平台產物）
-  ——輪詢中
+  ——修復後新 run 建置中（df88b1f 觸發）
 - [ ] 誠實聲明：已公開歷史收不回；保護的是未來
 
 ## mac 桌面互動批（PM 2026-12-05 回報：①月份選擇年份一直不對、無法調整 ②帳戶無法排序）
