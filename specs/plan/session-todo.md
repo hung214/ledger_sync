@@ -6,6 +6,23 @@
 >   ＋帳戶排序＋編輯交易修復）；收尾 MR（統計頁恢復＋CI 提速）待 PM
 > - 部署來源改為 `feature/ios-pwa` 直接建構（deploy-staging 退役）
 
+## 私有化遷移批（PM 2026-12-05 定案 B-free：ledgerSyncDev 私人開發＋ledger_sync 公開發佈）
+
+- [x] 私人 repo `ledgerSyncDev` 建立＋Fine-grained PAT（`ledger-sync-release`，
+  僅 hung214/ledger_sync 的 Contents 讀寫）→ secret `RELEASES_PAT`
+- [x] 鏡像推送全部分支＋tags（完整歷史備份）
+- [x] 本地 remote 重整：origin＝ledgerSyncDev（日常開發）、publish＝
+  ledger_sync（CI 發佈專用）
+- [x] 發佈工作流 `publish.yml`（tag-on-main 退役）：merge release → main
+  觸發——標籤（冪等）→四平台＋web 建置→web 推公開 gh-pages＋四平台
+  產物＋CHANGELOG 發行說明在公開 repo 建 Release；web 空殼防護（<3MB 擋）
+- [x] 教學文件 `specs/plan/private-repo-migration.md`（架構/設定/日常/
+  發版/維運/疑難排解/誠實聲明）
+- [x] 發佈已觸發：main 快進至 0.7.0（97308c1）→ Actions 建置中
+- [ ] 驗證：公開 gh-pages 出現 V0.7.0＋Release v0.7.0（四平台產物）
+  ——輪詢中
+- [ ] 誠實聲明：已公開歷史收不回；保護的是未來
+
 ## mac 桌面互動批（PM 2026-12-05 回報：①月份選擇年份一直不對、無法調整 ②帳戶無法排序）
 
 - [x] **①月份選擇修復**：`_year` 原為 late final 卻被 ◀▶/下拉重新賦值＝
