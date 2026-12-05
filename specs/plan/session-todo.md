@@ -23,8 +23,15 @@
   期初永遠計入）＋總覽三卡傳月份邊界（當月＝now；過去/未來月＝次月
   1 日 0 點）——subagent 實作中（feat/overview-month-totals，
   疊在 fix/macos-desktop-interactions 之上）
-- [ ] 批次測試（回主工作統一跑——subagent 不跑測試，PM 2026-12-05
-  工作模式）
+- [x] 批次測試 ✓（合併分支全套 317+1 綠＋analyze 0；JSON reporter
+  398 testDone 零 error——compact 計數 310/318 差異＝reporter 顯示
+  特性，非 coverage 缺口）＋asOfMs 單元 4 條＋切月整合 1 條
+- [x] **PWA 部署 0.6.11**（gh-pages d416bc7，CDN 驗證 ✓——累積：
+  分類管理＋mac 互動修復＋月份快照）＋本地包 0.6.11 重建中（subagent）
+- [ ] PM 合併 **feat/overview-month-totals**（單獨一條＝全部內容：
+  16b965a＋分類管理＋mac 修復＋月份快照；fix/category-accordion 與
+  fix/macos-desktop-interactions 兩 MR 內容已含——合併本條後可關閉）
+- [ ] 實機驗收待 PM
 
 ## 分類管理批（PM 2026-12-05 三指示：摘要太長壓縮手機畫面＋主類別文字放大＋展開互斥）
 
