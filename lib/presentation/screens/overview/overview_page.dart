@@ -67,10 +67,22 @@ class _OverviewPageState extends ConsumerState<OverviewPage> {
   }
 
   /// 月份選擇器（長按收支面板開啟——年 ◀▶＋12 月格）。
+  /// **有資料的月份變色**（PM 2026-12-05：一眼看出哪個月有記錄）——
+  /// 開啟前掃一次交易（年,月）集合傳入對話框。
   Future<void> _pickMonth() async {
+    final db = ref.read(dbProvider);
+    final monthsWithData = <(int, int)>{
+      for (final t in db.allTransactions())
+        if (t.deletedAt == null)
+          (
+            DateTime.fromMillisecondsSinceEpoch(t.occurredAt).year,
+            DateTime.fromMillisecondsSinceEpoch(t.occurredAt).month,
+          ),
+    };
     final picked = await showDialog<(int, int)>(
       context: context,
-      builder: (dialogContext) => _MonthPickerDialog(initial: _month),
+      builder: (dialogContext) =>
+          _MonthPickerDialog(initial: _month, monthsWithData: monthsWithData),
     );
     if (picked != null) setState(() => _month = picked);
   }
@@ -92,7 +104,15 @@ class _OverviewPageState extends ConsumerState<OverviewPage> {
     final fmt = NumberFormat('#,###');
     final tokens = AppTokens.of(context);
     // FR-A6 合併計算：僅計入 includeInTotals && !archived（TotalsService）。
-    final totals = TotalsService(db).compute();
+    // 三卡隨月份切換（PM 2026-12-05）：顯示**該月月底時點**快照——
+    // 當月＝現在（Clock.now，與現況相同）；過去/未來月＝次月 1 日 0 點
+    // （DateTime(y, m+1) 自動進位年，＝月末後無交易之月底結算值；
+    // 未來月含全部既有交易＝顯示現值，語意合理）。期初餘額不受過濾影響。
+    final now = Clock.now();
+    final asOfMs = (_month.$1 == now.year && _month.$2 == now.month)
+        ? now.millisecondsSinceEpoch
+        : DateTime(_month.$1, _month.$2 + 1).millisecondsSinceEpoch;
+    final totals = TotalsService(db).compute(asOfMs: asOfMs);
 
     String money(int minor) => masked ? '●●●●' : fmt.format(minor);
     String signed(int minor, {required bool minus}) =>
@@ -751,34 +771,56 @@ IconData _accountIcon(String type) => switch (type) {
 
 /// 月份選擇器（雙擊收支面板開啟——年 ◀▶＋12 月格；PM 2026-11-30）。
 class _MonthPickerDialog extends StatefulWidget {
-  const _MonthPickerDialog({required this.initial});
+  const _MonthPickerDialog({
+    required this.initial,
+    required this.monthsWithData,
+  });
 
   final (int, int) initial;
+
+  /// 有交易的 (年,月) 集合（月格變色標示——PM 2026-12-05）。
+  final Set<(int, int)> monthsWithData;
 
   @override
   State<_MonthPickerDialog> createState() => _MonthPickerDialogState();
 }
 
 class _MonthPickerDialogState extends State<_MonthPickerDialog> {
-  late final int _year;
+  late int _year; // 可調整（PM 2026-12-05 修復：原 late final——◀▶/下拉
+  // 重新賦值即 LateInitializationError＝年份一直不對、無法調整月份）
   late final int _selectedMonth;
+
+  /// 可選年份（遞增）＝**有資料的年份＋系統今年**（PM 2026-12-05：
+  /// 無資料年份不顯示不可選——ex 2025 沒資料就不出現；系統年份即使
+  /// 尚無資料也可選——記錄當月需要）。目前檢視中的年份防禦性保留
+  /// （滑動可能停在無資料月份）。
+  late final List<int> _years;
 
   @override
   void initState() {
     super.initState();
     _year = widget.initial.$1;
     _selectedMonth = widget.initial.$2;
+    final yearsWithData = {for (final (y, _) in widget.monthsWithData) y};
+    _years =
+        (yearsWithData
+              ..add(Clock.now().year)
+              ..add(_year))
+            .toList()
+          ..sort();
   }
 
   @override
   Widget build(BuildContext context) {
-    final now = DateTime.now();
     return AlertDialog(
       title: Row(
         children: [
           IconButton(
             icon: const Icon(Icons.chevron_left),
-            onPressed: () => setState(() => _year--),
+            onPressed: _years.indexOf(_year) > 0
+                ? () =>
+                      setState(() => _year = _years[_years.indexOf(_year) - 1])
+                : null,
           ),
           Expanded(
             child: DropdownButton<int>(
@@ -787,7 +829,7 @@ class _MonthPickerDialogState extends State<_MonthPickerDialog> {
               underline: const SizedBox(),
               alignment: Alignment.center,
               items: [
-                for (var y = now.year - 4; y <= now.year + 1; y++)
+                for (final y in _years)
                   DropdownMenuItem(
                     value: y,
                     child: Text(
@@ -804,7 +846,10 @@ class _MonthPickerDialogState extends State<_MonthPickerDialog> {
           ),
           IconButton(
             icon: const Icon(Icons.chevron_right),
-            onPressed: () => setState(() => _year++),
+            onPressed: _years.indexOf(_year) < _years.length - 1
+                ? () =>
+                      setState(() => _year = _years[_years.indexOf(_year) + 1])
+                : null,
           ),
         ],
       ),
@@ -839,10 +884,17 @@ class _MonthPickerDialogState extends State<_MonthPickerDialog> {
                     fontSize: 14,
                     fontWeight: m == _selectedMonth
                         ? FontWeight.w700
+                        : widget.monthsWithData.contains((_year, m))
+                        ? FontWeight.w700
                         : FontWeight.w400,
                     color: m == _selectedMonth
                         ? Theme.of(context).colorScheme.primary
-                        : Theme.of(context).colorScheme.onSurface,
+                        // **有資料的月份＝主色加粗**（PM 2026-12-05：
+                        // 一眼看出哪個月有記錄）；無資料＝淡化。
+                        : widget.monthsWithData.contains((_year, m))
+                        ? Theme.of(context).colorScheme.primary
+                        : Theme.of(context).colorScheme.onSurface
+                              .withValues(alpha: 0.45),
                   ),
                 ),
               ),

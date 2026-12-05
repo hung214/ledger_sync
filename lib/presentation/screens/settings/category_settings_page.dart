@@ -25,10 +25,10 @@ class CategorySettingsPage extends ConsumerStatefulWidget {
 class _CategorySettingsPageState extends ConsumerState<CategorySettingsPage> {
   String _kind = 'expense'; // 支出 | income
   String? _message;
-  final Set<String> _expanded = {}; // 主類別展開狀態（預設收合＝09 雛型摘要列）
+  String? _expandedId; // 手風琴（PM 2026-12-05）：同時僅展開一個主類別，避免畫面干擾
   late final CategoryService _service = CategoryService(ref.read(dbProvider));
 
-  bool _isOpen(String id) => _expanded.contains(id); // 預設收合（09 雛型）
+  bool _isOpen(String id) => _expandedId == id; // 預設收合（09 雛型）
 
   /// 變更後刷新：本頁 setState＋**全域快取失效**（PM 2026-10-23 回報：
   /// 分類/子分類改名或改圖示後，快記/預算/明細頁不會連動——provider 快取）。
@@ -90,8 +90,10 @@ class _CategorySettingsPageState extends ConsumerState<CategorySettingsPage> {
                 const SizedBox(height: 12),
                 if (isSub)
                   // 子類別無圖示（PM 2026-10-24）：圖示一律跟隨主類別。
-                  Text('圖示跟隨主類別（子類別不另設圖示）',
-                      style: Theme.of(sheetCtx).textTheme.labelSmall)
+                  Text(
+                    '圖示跟隨主類別（子類別不另設圖示）',
+                    style: Theme.of(sheetCtx).textTheme.labelSmall,
+                  )
                 else ...[
                   Text(
                     '圖示（34 個 emoji）',
@@ -108,8 +110,10 @@ class _CategorySettingsPageState extends ConsumerState<CategorySettingsPage> {
                           for (final e in categoryEmojis)
                             ChoiceChip(
                               key: Key('cat-icon-$e'),
-                              label:
-                                  Text(e, style: const TextStyle(fontSize: 18)),
+                              label: Text(
+                                e,
+                                style: const TextStyle(fontSize: 18),
+                              ),
                               selected: icon == e,
                               onSelected: (_) => setSheet(() => icon = e),
                             ),
@@ -259,10 +263,7 @@ class _CategorySettingsPageState extends ConsumerState<CategorySettingsPage> {
         .where((x) => x.deletedAt == null && x.parentId == c.id)
         .toList();
     final open = _isOpen(c.id);
-    final names = children.map((x) => x.name).toList();
-    final summary = children.isEmpty
-        ? '子分類 0'
-        : '子分類 ${children.length}：${names.join('、')}';
+    final summary = '子分類 ${children.length}';
     return Column(
       key: Key('cat-row-${c.name}'),
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -287,11 +288,8 @@ class _CategorySettingsPageState extends ConsumerState<CategorySettingsPage> {
               ),
               InkWell(
                 borderRadius: BorderRadius.circular(14),
-                onTap: () => setState(
-                  () => _expanded.contains(c.id)
-                      ? _expanded.remove(c.id)
-                      : _expanded.add(c.id),
-                ),
+                onTap: () =>
+                    setState(() => _expandedId = _isOpen(c.id) ? null : c.id),
                 child: Padding(
                   padding: const EdgeInsets.symmetric(vertical: 10),
                   child: Row(
@@ -305,8 +303,10 @@ class _CategorySettingsPageState extends ConsumerState<CategorySettingsPage> {
                           borderRadius: BorderRadius.circular(10),
                         ),
                         alignment: Alignment.center,
-                        child: Text(categoryEmojiOf(c),
-                            style: const TextStyle(fontSize: 20)),
+                        child: Text(
+                          categoryEmojiOf(c),
+                          style: const TextStyle(fontSize: 20),
+                        ),
                       ),
                       const SizedBox(width: 10),
                       Column(
@@ -317,7 +317,7 @@ class _CategorySettingsPageState extends ConsumerState<CategorySettingsPage> {
                               Text(
                                 c.name,
                                 style: const TextStyle(
-                                  fontSize: 14,
+                                  fontSize: 16,
                                   fontWeight: FontWeight.w700,
                                 ),
                               ),
@@ -326,26 +326,31 @@ class _CategorySettingsPageState extends ConsumerState<CategorySettingsPage> {
                                   padding: const EdgeInsets.only(left: 6),
                                   child: Container(
                                     padding: const EdgeInsets.symmetric(
-                                        horizontal: 6, vertical: 1),
+                                      horizontal: 6,
+                                      vertical: 1,
+                                    ),
                                     decoration: BoxDecoration(
                                       color: tokens.track,
                                       borderRadius: BorderRadius.circular(8),
                                     ),
-                                    child: Text('內建',
-                                        style: TextStyle(
-                                            fontSize: 10,
-                                            color: tokens.subText)),
+                                    child: Text(
+                                      '內建',
+                                      style: TextStyle(
+                                        fontSize: 10,
+                                        color: tokens.subText,
+                                      ),
+                                    ),
                                   ),
                                 ),
                             ],
                           ),
                           const SizedBox(height: 2),
                           Text(
-                            open && children.isNotEmpty
-                                ? '子分類 ${children.length}'
-                                : summary,
+                            summary,
                             style: TextStyle(
-                                fontSize: 11, color: tokens.subText),
+                              fontSize: 11,
+                              color: tokens.subText,
+                            ),
                           ),
                         ],
                       ),
@@ -359,9 +364,7 @@ class _CategorySettingsPageState extends ConsumerState<CategorySettingsPage> {
                 tooltip: '新增子分類',
                 onPressed: () {
                   // 自動展開（新增後子列可見——f11 S7/S10 語意）。
-                  if (!_expanded.contains(c.id)) {
-                    setState(() => _expanded.add(c.id));
-                  }
+                  setState(() => _expandedId = c.id);
                   _openForm(parentId: c.id);
                 },
                 icon: const Icon(Icons.playlist_add),
@@ -415,7 +418,8 @@ class _CategorySettingsPageState extends ConsumerState<CategorySettingsPage> {
                       IconButton(
                         key: Key('cat-edit-${sub.name}'),
                         tooltip: '編輯',
-                        onPressed: () => _openForm(editId: sub.id, parentId: c.id),
+                        onPressed: () =>
+                            _openForm(editId: sub.id, parentId: c.id),
                         icon: const Icon(Icons.edit_outlined, size: 18),
                       ),
                       IconButton(
