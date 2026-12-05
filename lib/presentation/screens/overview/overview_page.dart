@@ -67,10 +67,22 @@ class _OverviewPageState extends ConsumerState<OverviewPage> {
   }
 
   /// 月份選擇器（長按收支面板開啟——年 ◀▶＋12 月格）。
+  /// **有資料的月份變色**（PM 2026-12-05：一眼看出哪個月有記錄）——
+  /// 開啟前掃一次交易（年,月）集合傳入對話框。
   Future<void> _pickMonth() async {
+    final db = ref.read(dbProvider);
+    final monthsWithData = <(int, int)>{
+      for (final t in db.allTransactions())
+        if (t.deletedAt == null)
+          (
+            DateTime.fromMillisecondsSinceEpoch(t.occurredAt).year,
+            DateTime.fromMillisecondsSinceEpoch(t.occurredAt).month,
+          ),
+    };
     final picked = await showDialog<(int, int)>(
       context: context,
-      builder: (dialogContext) => _MonthPickerDialog(initial: _month),
+      builder: (dialogContext) =>
+          _MonthPickerDialog(initial: _month, monthsWithData: monthsWithData),
     );
     if (picked != null) setState(() => _month = picked);
   }
@@ -759,9 +771,15 @@ IconData _accountIcon(String type) => switch (type) {
 
 /// 月份選擇器（雙擊收支面板開啟——年 ◀▶＋12 月格；PM 2026-11-30）。
 class _MonthPickerDialog extends StatefulWidget {
-  const _MonthPickerDialog({required this.initial});
+  const _MonthPickerDialog({
+    required this.initial,
+    required this.monthsWithData,
+  });
 
   final (int, int) initial;
+
+  /// 有交易的 (年,月) 集合（月格變色標示——PM 2026-12-05）。
+  final Set<(int, int)> monthsWithData;
 
   @override
   State<_MonthPickerDialog> createState() => _MonthPickerDialogState();
@@ -852,10 +870,17 @@ class _MonthPickerDialogState extends State<_MonthPickerDialog> {
                     fontSize: 14,
                     fontWeight: m == _selectedMonth
                         ? FontWeight.w700
+                        : widget.monthsWithData.contains((_year, m))
+                        ? FontWeight.w700
                         : FontWeight.w400,
                     color: m == _selectedMonth
                         ? Theme.of(context).colorScheme.primary
-                        : Theme.of(context).colorScheme.onSurface,
+                        // **有資料的月份＝主色加粗**（PM 2026-12-05：
+                        // 一眼看出哪個月有記錄）；無資料＝淡化。
+                        : widget.monthsWithData.contains((_year, m))
+                        ? Theme.of(context).colorScheme.primary
+                        : Theme.of(context).colorScheme.onSurface
+                              .withValues(alpha: 0.45),
                   ),
                 ),
               ),
