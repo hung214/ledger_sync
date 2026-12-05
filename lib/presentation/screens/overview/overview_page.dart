@@ -92,7 +92,15 @@ class _OverviewPageState extends ConsumerState<OverviewPage> {
     final fmt = NumberFormat('#,###');
     final tokens = AppTokens.of(context);
     // FR-A6 合併計算：僅計入 includeInTotals && !archived（TotalsService）。
-    final totals = TotalsService(db).compute();
+    // 三卡隨月份切換（PM 2026-12-05）：顯示**該月月底時點**快照——
+    // 當月＝現在（Clock.now，與現況相同）；過去/未來月＝次月 1 日 0 點
+    // （DateTime(y, m+1) 自動進位年，＝月末後無交易之月底結算值；
+    // 未來月含全部既有交易＝顯示現值，語意合理）。期初餘額不受過濾影響。
+    final now = Clock.now();
+    final asOfMs = (_month.$1 == now.year && _month.$2 == now.month)
+        ? now.millisecondsSinceEpoch
+        : DateTime(_month.$1, _month.$2 + 1).millisecondsSinceEpoch;
+    final totals = TotalsService(db).compute(asOfMs: asOfMs);
 
     String money(int minor) => masked ? '●●●●' : fmt.format(minor);
     String signed(int minor, {required bool minus}) =>

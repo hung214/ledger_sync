@@ -13,8 +13,15 @@ class TotalsService {
 
   static const calc = BalanceCalculator();
 
-  AccountTotals compute() {
-    final txs = _db.allTransactions().map(txEntity).toList();
+  /// 計算合計。[asOfMs]（PM 2026-12-05）＝快照時點（epoch ms）：僅計
+  /// `occurredAt < asOfMs` 之交易（該時點前已發生者）；**期初餘額永遠計入**
+  /// （開帳金額在 [BalanceCalculator.assetBalance] 以 opening 起算，不受
+  /// 交易過濾影響）。不傳＝現行行為（全部交易，即「現在」現值）。
+  AccountTotals compute({int? asOfMs}) {
+    final all = _db.allTransactions().map(txEntity).toList();
+    final txs = asOfMs == null
+        ? all
+        : all.where((t) => t.occurredAt < asOfMs).toList();
     final accounts = _db
         .allAccounts()
         .where((a) => a.includeInTotals && !a.archived)
