@@ -1,6 +1,63 @@
 > 規則：每次收到 PM 回饋 → 先把 TODO 落到本檔 → 做完打勾 → 全數完成後保留紀錄。
 > 未完成項目跨輪保留。發版前本檔應全數打勾。
 >
+> **分支現況（2026-12-05）**：
+> - `feature/ios-pwa`（主線）：PR #9~#13 全數合併（掃描＋總覽最近交易
+>   ＋帳戶排序＋編輯交易修復）；收尾 MR（統計頁恢復＋CI 提速）待 PM
+> - 部署來源改為 `feature/ios-pwa` 直接建構（deploy-staging 退役）
+
+## 分類管理批（PM 2026-12-05 三指示：摘要太長壓縮手機畫面＋主類別文字放大＋展開互斥）
+
+- [x] **摘要去掉子類別名**（「子分類 7：早餐、中餐…」→「子分類 7」——
+  點主類別展開即可見子列）
+- [x] **主類別文字放大**（fontSize 14→16——空間釋出後）
+- [x] **手風琴展開**：展開任一主類別→其他全部收合（單一 _expandedId
+  取代 Set；＋子分類自動展開同款）
+- [x] 分支 `fix/category-accordion`（分類測試＋手風琴斷言更新）——
+  **APP／PWA 同碼庫同步**（PWA 部署 0.6.10＋本地 macOS/APK 重建，
+  subagent 並行執行中；批次測試＝回主工作統一跑）
+
+## 全版本同步 PWA 設計（PM 2026-12-05：差異以 PWA 為主）
+
+> 盤點結論：UI 為單一 Flutter 程式庫（web/native 同頁同元件、寬度分流
+> 相同、入口 provider 注入一致）——差異集中在**平台 shim 與裝置能力**。
+> 以下 TASK 按「UX 可見差異」排序；**不動項**列於末（有意保留各自慣例）。
+
+- [x] **TASK P1：掃描成功震動——native 補齊（PWA 有、原生沒有）**
+  - [x] P1-1 `scan_haptics_native.dart` 實作：`HapticFeedback.mediumImpact`
+    （零新依賴；iOS/Android 生效、macOS/Windows 平台通道靜默忽略、
+    fire-and-forget 不阻塞掃描主流程）——分支 `feat/native-scan-haptic`
+  - [x] P1-2 web 路徑不回歸（navigator.vibrate 維持；檔案未動）
+  - [x] P1-3 全套 317 綠＋analyze 0；**iOS/Android 實機震動待 PM 驗收**
+- [x] **字體統一——PM 裁決不做**（2026-12-05：「如果 PWA 可以，
+  就不用 P2」——各平台維持系統字體，差異接受）
+- [x] **TASK P2：native 相簿掃描對齊 web 流程**——分支 `fix/native-photo-import`
+  - [x] P2-1 **照片重編碼取消**（調查後調整）：純 Dart 解不了 HEIC
+    （session 既有硬邊界教訓）——native 統一 JPEG 需平台通道成本高；
+    且 native 平台解碼器（iOS ImageIO/Android ImageDecoder）本可渲染
+    HEIC 附件＝無一致性問題。**改為實機驗證附件渲染**（Windows HEIC
+    需裝置裝 HEIF 延伸——發行說明註記即可）
+  - [x] P2-2 **相機停啟對齊（真 bug 修復）**：native Android 開系統
+    檔案選擇器＝另一 Activity→App hidden/paused→本頁生命週期停軌；
+    返回後 resumed 被 _handling 擋、finally 只處理 web（30n 未涵蓋
+    native）＝**相簿掃描回來相機凍結**。修復＝finally 補 native 重啟
+    （_resumeCameraAfterPhoto 同套重試；iOS/macOS/Windows 暫態不停軌
+    者自然跳過）＋widget 測試（取消情境→重啟路徑確實走到）
+  - [x] P2-3 全套 309 綠＋analyze 0；**Android/iOS 實機驗證待 PM**
+- [x] **TASK P3：原生四平台版本號顯示驗證**（快速）
+  - release.yml/tag-on-main.yml 四平台 build 指令皆帶
+    `--dart-define=APP_VERSION=$VER` ✓（apk/windows/macos/ios）——
+    發行版頁尾顯示 V 號；本機開發顯示 dev 為正常
+
+**不動項（有意保留各自平臺慣例——建議不同步）**：
+- 各平台掃描引擎（iOS Vision／Android ML Kit／web zxing-wasm）——UI 同頁，
+  引擎各自最強（PM 前裁決原生引擎較佳）
+- 匯出存檔：native 存檔對話框 vs web 瀏覽器下載——平台慣例
+- 補光燈/切鏡頭/雙碼 latch/掃描線動畫：InvoiceCameraScanPage 共用 ✓
+- PWA 專屬：SW 更新機制、landing 介紹頁——native 安裝包不適用
+- main_web_app 的啟動里程碑回報（/spike-result）——web 除錯用
+
+
 > **分支現況（2026-11-28）**：
 > - `feature/ios-pwa`（主線）：0.6.0 切版＋全部已合併功能（docs 33a14a4）
 > - `feat/scan-final`（**掃描收尾批，MR 待 PM**）：簽章＋T92/T92b＋窗期修正
