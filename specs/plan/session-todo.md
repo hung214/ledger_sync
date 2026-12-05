@@ -6,6 +6,26 @@
 >   ＋帳戶排序＋編輯交易修復）；收尾 MR（統計頁恢復＋CI 提速）待 PM
 > - 部署來源改為 `feature/ios-pwa` 直接建構（deploy-staging 退役）
 
+## mac 桌面互動批（PM 2026-12-05 回報：①月份選擇年份一直不對、無法調整 ②帳戶無法排序）
+
+- [x] **①月份選擇修復**：`_year` 原為 late final 卻被 ◀▶/下拉重新賦值＝
+  執行期 LateInitializationError（PWA 同樣中——11-30「前一年無法選」
+  的未解根因）→ 改可變＋◀▶夾限下拉範圍
+- [x] **②帳戶排序修復**：拖曳啟動器平台分流——桌面＝按住即拖
+  （ImmediateMultiDrag）；觸控＝長按（DelayedMultiDrag）
+- [x] macOS＋滑鼠三條再現測試（選擇器開啟／◀ 換年／滑鼠拖曳排序）
+  ——分支 `fix/macos-desktop-interactions`（321 綠）
+- [ ] 實機驗收待 PM
+
+## 總覽月份快照批（PM 2026-12-05：切月時資產/負債/淨值對應變動）
+
+- [ ] TotalsService.compute 加 asOfMs（交易僅計 occurredAt < asOf；
+  期初永遠計入）＋總覽三卡傳月份邊界（當月＝now；過去/未來月＝次月
+  1 日 0 點）——subagent 實作中（feat/overview-month-totals，
+  疊在 fix/macos-desktop-interactions 之上）
+- [ ] 批次測試（回主工作統一跑——subagent 不跑測試，PM 2026-12-05
+  工作模式）
+
 ## 分類管理批（PM 2026-12-05 三指示：摘要太長壓縮手機畫面＋主類別文字放大＋展開互斥）
 
 - [x] **摘要去掉子類別名**（「子分類 7：早餐、中餐…」→「子分類 7」——
