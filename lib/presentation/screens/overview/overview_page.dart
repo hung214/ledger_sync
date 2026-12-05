@@ -760,7 +760,8 @@ class _MonthPickerDialog extends StatefulWidget {
 }
 
 class _MonthPickerDialogState extends State<_MonthPickerDialog> {
-  late final int _year;
+  late int _year; // 可調整（PM 2026-12-05 修復：原 late final——◀▶/下拉
+  // 重新賦值即 LateInitializationError＝年份一直不對、無法調整月份）
   late final int _selectedMonth;
 
   @override
@@ -778,7 +779,9 @@ class _MonthPickerDialogState extends State<_MonthPickerDialog> {
         children: [
           IconButton(
             icon: const Icon(Icons.chevron_left),
-            onPressed: () => setState(() => _year--),
+            onPressed: () => setState(() {
+              if (_year > now.year - 4) _year--; // 夾限＝下拉選項範圍
+            }),
           ),
           Expanded(
             child: DropdownButton<int>(
@@ -804,7 +807,9 @@ class _MonthPickerDialogState extends State<_MonthPickerDialog> {
           ),
           IconButton(
             icon: const Icon(Icons.chevron_right),
-            onPressed: () => setState(() => _year++),
+            onPressed: () => setState(() {
+              if (_year < now.year + 1) _year++;
+            }),
           ),
         ],
       ),

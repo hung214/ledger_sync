@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart' show defaultTargetPlatform, TargetPlatform;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
@@ -27,6 +28,22 @@ class AccountSettingsPage extends ConsumerStatefulWidget {
 class _AccountSettingsPageState extends ConsumerState<AccountSettingsPage> {
   String? _message;
   late final AccountService _service = AccountService(ref.read(dbProvider));
+
+  /// 拖曳啟動器（PM 2026-12-05 修復「mac 無法重新排序」）：桌面平台＝
+  /// **按住即拖**（滑鼠使用者不會先停 500ms 等長按——DelayedMultiDrag
+  /// 在桌面等不到）；觸控平台（iOS/Android，含手機瀏覽器）＝**長按啟動**
+  /// （避免干擾列表捲動）。
+  Widget _dragListener({required Key key, required int index, required Widget child}) {
+    final immediate = switch (defaultTargetPlatform) {
+      TargetPlatform.macOS || TargetPlatform.windows || TargetPlatform.linux => true,
+      _ => false,
+    };
+    if (immediate) {
+      return ReorderableDragStartListener(key: key, index: index, child: child);
+    }
+    return ReorderableDelayedDragStartListener(
+        key: key, index: index, child: child);
+  }
 
   void _refresh() {
     // PM 2026-11-19 修復：新帳戶在總覽/快記不出現——activeAccountsProvider
@@ -275,7 +292,7 @@ class _AccountSettingsPageState extends ConsumerState<AccountSettingsPage> {
               },
               children: [
                 for (final (i, a) in accounts.indexed)
-                  ReorderableDelayedDragStartListener(
+                  _dragListener(
                     key: Key('acct-row-${a.name}'),
                     index: i,
                     child: Card(
