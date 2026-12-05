@@ -58,10 +58,17 @@ void main() {
     }
   });
 
-  testWidgets('macOS：月份選擇器 ◀ 上一年 → 年份改變且無例外（late final 地雷）',
+  testWidgets('macOS：月份選擇器 ◀ → 回退到有資料的年份（late final 地雷修復）',
       (tester) async {
     try {
-      await seedAndPump(tester, const OverviewPage());
+      final container = await seedAndPump(tester, const OverviewPage());
+      // 補一筆 2025-11 交易——年份過濾下，◀ 只回退到「有資料的年份」。
+      await DbFixture.seedTx(container.read(dbProvider),
+          id: 't-25',
+          kind: 'expense',
+          amountMinor: 100,
+          accountId: 'a-cash',
+          occurredAt: DateTime(2025, 11, 10).millisecondsSinceEpoch);
 
       final gesture = await tester.startGesture(
           tester.getCenter(find.textContaining('12 月支出')),
@@ -77,7 +84,13 @@ void main() {
       expect(tester.takeException(), isNull,
           reason: '原碼 _year 為 late final 卻被 ◀▶/下拉重新賦值＝'
               '執行期 LateInitializationError（PM 回報「年份一直不對、無法調整月份」）');
-      expect(find.text('2025 年'), findsOneWidget, reason: '年份應可回退');
+      expect(find.text('2025 年'), findsOneWidget, reason: '年份應可回退（2025 有資料）');
+
+      // ◀ 再按 → 2025 為最舊（無更早資料年份）→ 停用不動、無例外。
+      await tester.tap(find.byIcon(Icons.chevron_left));
+      await tester.pump();
+      expect(tester.takeException(), isNull);
+      expect(find.text('2025 年'), findsOneWidget, reason: '邊界：維持 2025');
     } finally {
       debugDefaultTargetPlatformOverride = null;
     }

@@ -790,24 +790,37 @@ class _MonthPickerDialogState extends State<_MonthPickerDialog> {
   // 重新賦值即 LateInitializationError＝年份一直不對、無法調整月份）
   late final int _selectedMonth;
 
+  /// 可選年份（遞增）＝**有資料的年份＋系統今年**（PM 2026-12-05：
+  /// 無資料年份不顯示不可選——ex 2025 沒資料就不出現；系統年份即使
+  /// 尚無資料也可選——記錄當月需要）。目前檢視中的年份防禦性保留
+  /// （滑動可能停在無資料月份）。
+  late final List<int> _years;
+
   @override
   void initState() {
     super.initState();
     _year = widget.initial.$1;
     _selectedMonth = widget.initial.$2;
+    final yearsWithData = {for (final (y, _) in widget.monthsWithData) y};
+    _years =
+        (yearsWithData
+              ..add(Clock.now().year)
+              ..add(_year))
+            .toList()
+          ..sort();
   }
 
   @override
   Widget build(BuildContext context) {
-    final now = DateTime.now();
     return AlertDialog(
       title: Row(
         children: [
           IconButton(
             icon: const Icon(Icons.chevron_left),
-            onPressed: () => setState(() {
-              if (_year > now.year - 4) _year--; // 夾限＝下拉選項範圍
-            }),
+            onPressed: _years.indexOf(_year) > 0
+                ? () =>
+                      setState(() => _year = _years[_years.indexOf(_year) - 1])
+                : null,
           ),
           Expanded(
             child: DropdownButton<int>(
@@ -816,7 +829,7 @@ class _MonthPickerDialogState extends State<_MonthPickerDialog> {
               underline: const SizedBox(),
               alignment: Alignment.center,
               items: [
-                for (var y = now.year - 4; y <= now.year + 1; y++)
+                for (final y in _years)
                   DropdownMenuItem(
                     value: y,
                     child: Text(
@@ -833,9 +846,10 @@ class _MonthPickerDialogState extends State<_MonthPickerDialog> {
           ),
           IconButton(
             icon: const Icon(Icons.chevron_right),
-            onPressed: () => setState(() {
-              if (_year < now.year + 1) _year++;
-            }),
+            onPressed: _years.indexOf(_year) < _years.length - 1
+                ? () =>
+                      setState(() => _year = _years[_years.indexOf(_year) + 1])
+                : null,
           ),
         ],
       ),
