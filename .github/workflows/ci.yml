@@ -5,8 +5,14 @@ on:
     branches: [main]
   pull_request:
 
+# 同分支重複推送 → 自動取消舊跑（省 runner 時間；PM 2026-12-04 提速批）
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
-  analyze-and-test:
+  # analyze 與 test **並行**（原串行＝兩段時間相加；並行＝取較慢者）
+  analyze:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -15,6 +21,10 @@ jobs:
           flutter-version: 3.47.7 # 鎖定與本機開發一致的版本（避免 stable 漂移）
           channel: stable
           cache: true
+      - uses: actions/cache@v4
+        with:
+          path: ~/.pub-cache
+          key: pub-${{ hashFiles('pubspec.lock') }}
       - name: 安裝依賴
         run: flutter pub get
       - name: 靜態分析（errors/warnings 為 gate；info 不擋）
@@ -24,6 +34,22 @@ jobs:
         # 遷移 material_ui 另案（session-todo）。
         # 本機注意：專案路徑含非 ASCII（如「記帳」）時 flutter analyze 的 LSP 會崩潰，
         # 改用 `dart analyze`（同一組 analysis_options 規則）。CI checkout 路徑為 ASCII，不受影響。
+
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: 3.47.7
+          channel: stable
+          cache: true
+      - uses: actions/cache@v4
+        with:
+          path: ~/.pub-cache
+          key: pub-${{ hashFiles('pubspec.lock') }}
+      - name: 安裝依賴
+        run: flutter pub get
       - name: 後端單元/整合測試（@BE，PR gate）
         run: flutter test --reporter github # 失敗測試→annotation（可遠端診斷）
 
