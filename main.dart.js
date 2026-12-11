@@ -35077,7 +35077,7 @@ a5=$.beD()
 a6=A.v5(new A.bdn(),a5.$ti.c)
 a7=$.bkx()
 A.bu2(new A.Nu(new A.IB(o,null),A.b([new A.md(i,h),new A.md(g,f),new A.md(e,d),new A.md(c,b),new A.md(a,a0),new A.md(a1,a2),new A.md(a3,a4),new A.md(a5,a6),new A.md(a7,A.v5(B.Nf,a7.$ti.c))],t.AT),null))
-A.X2("web:app-started v=0.7.2")
+A.X2("web:app-started v=0.7.3")
 q=1
 s=5
 break
@@ -131425,7 +131425,7 @@ break
 case 1:return A.y(q,r)}})
 return A.z($async$GU,r)},
 F(a){var s=this.gaO().aT($.Xz(),t.UT),r=A.bt4(B.aU),q=A.bt4(B.aK),p=this.a.d
-return A.bo6(q,p,this.w,r,s,"LedgerSync V0.7.2")}}
+return A.bo6(q,p,this.w,r,s,"LedgerSync V0.7.3")}}
 A.aPW.prototype={
 $1(a){var s=null
 return A.im(A.b([A.cy(B.amF,B.atU,s,s,new A.aPU(a),s,s),A.dn(B.amA,B.au5,new A.aPV(a),s)],t.p),B.ano,B.asA,B.aos)},
@@ -133850,7 +133850,7 @@ c=g?B.m:B.iB
 g=g?B.L:b
 s.push(A.ef(!1,new A.cU(k,k,k,k),!0,A.b4(b,A.aE(A.b([d,B.cu,A.u(h,b,b,b,b,b,new A.C(!0,c,b,b,b,b,13,g,b,b,b,b,b,b,b,b,b,b,b,b,b,b,b,b,b,b),b,b,b)],r),B.j,b,B.f,B.i,0,b),B.n,b,b,new A.b8(f,b,b,new A.cU(e,e,e,e),b,b,B.w),b,b,b,B.vw,B.oy,b,b,b),b,!0,b,b,b,b,new A.V("nav-"+h,m),b,b,b,b,b,new A.aW1(l,this),b,b,b,b,b,b,b))}s.push(A.ef(!1,A.bi(10),!0,A.b4(b,B.adS,B.n,b,b,b,b,b,b,b,B.oy,b,b,b),b,!0,b,b,b,b,B.arJ,b,b,b,b,b,new A.aW2(a0),b,b,b,b,b,b,b))
 s.push(B.aX)
-s.push(new A.ac(B.bA,A.u("V0.7.2 \xb7 \u672c\u5730\u512a\u5148\n"+(a.length!==0?"\u5df2\u9023\u7d50\uff1aGoogle Drive":"\u96f2\u7aef\u672a\u8a2d\u5b9a"),b,b,b,b,b,B.akk,b,b,b),b))
+s.push(new A.ac(B.bA,A.u("V0.7.3 \xb7 \u672c\u5730\u512a\u5148\n"+(a.length!==0?"\u5df2\u9023\u7d50\uff1aGoogle Drive":"\u96f2\u7aef\u672a\u8a2d\u5b9a"),b,b,b,b,b,B.akk,b,b,b),b))
 return A.b4(b,A.aw(s,B.z,b,B.f,B.i),B.n,B.Qw,b,b,b,b,b,b,B.T0,b,b,190)}}
 A.aW1.prototype={
 $0(){return this.b.r.$1(this.a.a)},
@@ -134441,7 +134441,7 @@ A.b2h.prototype={
 $1(a){return B.RE},
 $S:753}
 A.b2r.prototype={
-$2(a,b){var s,r=this,q=null,p=new A.ac(B.SS,A.em(A.u("LedgerSync V0.7.2",q,q,q,q,q,A.n(a).ok.Q,q,q,q),q,q),q)
+$2(a,b){var s,r=this,q=null,p=new A.ac(B.SS,A.em(A.u("LedgerSync V0.7.3",q,q,q,q,q,A.n(a).ok.Q,q,q,q),q,q),q)
 if(!(b.b>=700)){s=A.O(r.a,t.l7)
 B.d.P(s,r.b)
 s.push(p)
@@ -134657,7 +134657,7 @@ r=i?B.asW:B.at3
 q=A.bi(12)
 if(!g)p=l
 else p=i?new A.alU(this):this.e
-o=i?"\uff1d":"\u6536\u8d77"
+o=i?"\uff1d":"OK"
 n=i?19:17
 if(g)m=k.c
 else{m=k.ry
