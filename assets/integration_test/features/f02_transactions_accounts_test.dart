@@ -27,19 +27,24 @@ import '../../test/helpers/gherkin/gherkin.dart';
 /// integration_test；背景每情境重建 App（in-memory DB 直寫）。
 Future<void> main() async {
   IntegrationTestWidgetsFlutterBinding.ensureInitialized();
-  final doc = GherkinParser.parse(await rootBundle
-      .loadString('integration_test/features/F02_transactions-accounts.feature'));
+  final doc = GherkinParser.parse(
+    await rootBundle.loadString(
+      'integration_test/features/F02_transactions-accounts.feature',
+    ),
+  );
 
-  testWidgets('F02-FE：交易與帳戶 UI（5 情境：禁用態/轉帳樣式/儲值文案/最近刪除/計算機）',
-      (tester) async {
+  testWidgets('F02-FE：交易與帳戶 UI（5 情境：禁用態/轉帳樣式/儲值文案/最近刪除/計算機）', (tester) async {
     final w = _World(tester);
     final runner = GherkinRunner();
     _bind(runner, w);
     try {
-      final executed = await runner.run(doc, tagFilter: (tags) {
-        // 拆分已移至「明細→編輯交易」（PM 2026-10-24）——不在此檔。
-        return tags.contains('@FE');
-      });
+      final executed = await runner.run(
+        doc,
+        tagFilter: (tags) {
+          // 拆分已移至「明細→編輯交易」（PM 2026-10-24）——不在此檔。
+          return tags.contains('@FE');
+        },
+      );
       expect(executed, 5, reason: 'F02-FE 應執行 5 個情境（拆分移至明細編輯，PM 2026-10-24）');
       // ignore: avoid_print
       print(runner.log.join('\n'));
@@ -114,8 +119,10 @@ void _bind(GherkinRunner runner, _World w) {
   });
 
   runner.on(r'已建立分類{names}$', (p) async {
-    final names =
-        RegExp('「([^」]+)」').allMatches(p['names']!).map((m) => m.group(1)!).toList();
+    final names = RegExp('「([^」]+)」')
+        .allMatches(p['names']!)
+        .map((m) => m.group(1)!)
+        .toList();
     for (var i = 0; i < names.length; i++) {
       final name = names[i];
       final id = 'c-${w.categories.length}';
@@ -141,32 +148,47 @@ void _bind(GherkinRunner runner, _World w) {
 
   runner.on(r'輸入金額 {amount}$', (p) async {
     await _ensureQuickEntry(w);
-    await w.tester.enterText(find.byKey(const Key('quick-entry-amount')), p['amount']!);
+    await w.tester.enterText(
+      find.byKey(const Key('quick-entry-amount')),
+      p['amount']!,
+    );
     await w.tester.pump();
   });
 
   // ── Then：儲存按鈕狀態（F02-FE S1；dsl §3.3）──────────────
   runner.on(r'儲存按鈕為禁用狀態$', (p) async {
-    final btn =
-        w.tester.widget<FilledButton>(find.byKey(const Key('quick-entry-save')));
+    // keypad OK 已改收起（PM 2026-12-11）——禁用態斷言移至右下角儲存鈕。
+    final btn = w.tester.widget<FilledButton>(
+      find.byKey(const Key('quick-entry-save-btn')),
+    );
     expect(btn.onPressed, isNull, reason: '儲存應為禁用（dsl §3.3：enabled=false）');
   });
 
   runner.on(r'顯示「{text}」且為可點擊$', (p) async {
-    // UI-P4：儲存鈕文案＝`OK 儲存`（PM 2026-10-23）——以包含比對。
-    expect(find.textContaining(p['text']!), findsWidgets,
-        reason: '應顯示含「${p['text']}」之鈕');
-    final btn =
-        w.tester.widget<FilledButton>(find.byKey(const Key('quick-entry-save')));
+    // 儲存鈕（quick-entry-save-btn）文案＝「儲存」——以包含比對。
+    expect(
+      find.textContaining(p['text']!),
+      findsWidgets,
+      reason: '應顯示含「${p['text']}」之鈕',
+    );
+    final btn = w.tester.widget<FilledButton>(
+      find.byKey(const Key('quick-entry-save-btn')),
+    );
     expect(btn.onPressed, isNotNull, reason: '「${p['text']}」應為可點擊（enabled）');
   });
 
   // ── When：轉帳（F02-FE S2/S3）───────────────────────────
-  runner.on(r'建立轉帳「{from}」→「{to}」金額 {amt}$', (p) async =>
-      _saveTransfer(w, from: p['from']!, to: p['to']!, amount: p['amt']!));
+  runner.on(
+    r'建立轉帳「{from}」→「{to}」金額 {amt}$',
+    (p) async =>
+        _saveTransfer(w, from: p['from']!, to: p['to']!, amount: p['amt']!),
+  );
 
-  runner.on(r'建立「儲值」交易 {to} 金額 {amt} 來源={from}$', (p) async =>
-      _saveTransfer(w, from: p['from']!, to: p['to']!, amount: p['amt']!));
+  runner.on(
+    r'建立「儲值」交易 {to} 金額 {amt} 來源={from}$',
+    (p) async =>
+        _saveTransfer(w, from: p['from']!, to: p['to']!, amount: p['amt']!),
+  );
 
   // ── Then：明細與餘額（F02-FE S2/S3）──────────────────────
   runner.on(r'明細頁即時顯示該 {n} 筆$', (p) async {
@@ -192,28 +214,35 @@ void _bind(GherkinRunner runner, _World w) {
     final rows = find.byType(TxTile, skipOffstage: false);
     expect(
       find.descendant(
-          of: rows,
-          matching: find.byWidgetPredicate(
-              (wd) => wd is Text && (wd.data == '🏦' || wd.data == '📲'),
-              skipOffstage: false)),
+        of: rows,
+        matching: find.byWidgetPredicate(
+          (wd) => wd is Text && (wd.data == '🏦' || wd.data == '📲'),
+          skipOffstage: false,
+        ),
+      ),
       findsWidgets,
       reason: '轉帳類型圖示（🏦／📲；非支出圖示）',
     );
   });
 
   runner.on(r'顯示「{label}」樣式（同一群組）$', (p) async {
-    final tiles =
-        w.tester.widgetList<TxTile>(find.byType(TxTile, skipOffstage: false)).toList();
+    final tiles = w.tester
+        .widgetList<TxTile>(find.byType(TxTile, skipOffstage: false))
+        .toList();
     final splitTiles = tiles.where((t) => t.tx.splitGroupId != null).toList();
     expect(splitTiles, hasLength(2), reason: '拆分應有 2 筆子交易');
-    expect(splitTiles[0].tx.splitGroupId, splitTiles[1].tx.splitGroupId,
-        reason: '兩筆共享同一 split_group_id（FR-T6）');
+    expect(
+      splitTiles[0].tx.splitGroupId,
+      splitTiles[1].tx.splitGroupId,
+      reason: '兩筆共享同一 split_group_id（FR-T6）',
+    );
     // 拆分列標示「拆分 · {分類}」（PM 2026-10-24：圖示改為分類圖示圓，
     // 原 call_split icon 退場）——語意＝拆分群組可辨識。
     expect(
       find.descendant(
-          of: find.byType(TxTile, skipOffstage: false),
-          matching: find.textContaining('拆分', skipOffstage: false)),
+        of: find.byType(TxTile, skipOffstage: false),
+        matching: find.textContaining('拆分', skipOffstage: false),
+      ),
       findsWidgets,
       reason: '拆分樣式標示（拆分 · 分類）',
     );
@@ -226,13 +255,17 @@ void _bind(GherkinRunner runner, _World w) {
     final rows = find.byType(TxTile, skipOffstage: false);
     expect(
       find.descendant(
-          of: rows, matching: find.text(p['text']!, skipOffstage: false)),
+        of: rows,
+        matching: find.text(p['text']!, skipOffstage: false),
+      ),
       findsWidgets,
       reason: '交易列應顯示「${p['text']}」（F02 S2.4 儲值語意）',
     );
     expect(
       find.descendant(
-          of: rows, matching: find.text(p['other']!, skipOffstage: false)),
+        of: rows,
+        matching: find.text(p['other']!, skipOffstage: false),
+      ),
       findsNothing,
       reason: '交易列不應顯示「${p['other']}」',
     );
@@ -308,8 +341,11 @@ void _bind(GherkinRunner runner, _World w) {
     await _openRecentDeletions(w);
     final n = int.parse(p['n']!);
     final rows = find.textContaining('剩餘', skipOffstage: false);
-    expect(w.tester.widgetList<Text>(rows).length, n,
-        reason: '最近刪除應顯示 $n 筆（0＝空狀態；30 曆日窗口）');
+    expect(
+      w.tester.widgetList<Text>(rows).length,
+      n,
+      reason: '最近刪除應顯示 $n 筆（0＝空狀態；30 曆日窗口）',
+    );
   });
 
   // ── Then／When：計算機鍵盤（F02-FE S2.9）─────────────────
@@ -348,11 +384,16 @@ void _bind(GherkinRunner runner, _World w) {
     final state = _amountEditableState(w);
     // ＝ 已移除（PM 2026-10-24）：金額欄顯示**原始運算式** → 斷言改比對
     // **求值結果**（AmountKeypadEvaluator 即時求值；TWD 四捨五入整數元）。
-    final evaluated =
-        AmountKeypadEvaluator.evaluate(state.widget.controller.text);
-    expect(evaluated, int.parse(p['value']!),
-        reason: '金額欄運算式「${state.widget.controller.text}」應求值為 '
-            '${p['value']}（即時求值；TWD 四捨五入整數元）');
+    final evaluated = AmountKeypadEvaluator.evaluate(
+      state.widget.controller.text,
+    );
+    expect(
+      evaluated,
+      int.parse(p['value']!),
+      reason:
+          '金額欄運算式「${state.widget.controller.text}」應求值為 '
+          '${p['value']}（即時求值；TWD 四捨五入整數元）',
+    );
   });
 }
 
@@ -360,12 +401,15 @@ void _bind(GherkinRunner runner, _World w) {
 
 Future<void> _ensureApp(_World w) async {
   if (w.pumped) return;
-  final container = ProviderContainer(overrides: [
-    dbProvider.overrideWithValue(w.db!),
-    // 啟動同步鉤子（FR-Y11 afterSave——F07-BE 接線）防 UnimplementedError。
-    syncCoordinatorProvider.overrideWithValue(
-        SyncCoordinator(w.db!, InMemoryCloudAdapter(), deviceId: 'd-A')),
-  ]);
+  final container = ProviderContainer(
+    overrides: [
+      dbProvider.overrideWithValue(w.db!),
+      // 啟動同步鉤子（FR-Y11 afterSave——F07-BE 接線）防 UnimplementedError。
+      syncCoordinatorProvider.overrideWithValue(
+        SyncCoordinator(w.db!, InMemoryCloudAdapter(), deviceId: 'd-A'),
+      ),
+    ],
+  );
   w.containers.add(container);
   w.container = container;
   // 每情境以唯一 Key 強制重建整棵樹——否則 const AppShell 會複用 element，
@@ -373,7 +417,10 @@ Future<void> _ensureApp(_World w) async {
   await w.tester.pumpWidget(
     KeyedSubtree(
       key: ValueKey('app-shell-${w.dbs.length}'),
-      child: UncontrolledProviderScope(container: container, child: const AppShell()),
+      child: UncontrolledProviderScope(
+        container: container,
+        child: const AppShell(),
+      ),
     ),
   );
   await w.tester.pumpAndSettle();
@@ -421,8 +468,11 @@ Future<void> _openRecentDeletions(_World w) async {
   await w.tester.pumpAndSettle();
   await w.tester.tap(find.byKey(const Key('ledger-recent-deletions')));
   await w.tester.pumpAndSettle();
-  expect(w.tester.any(find.byType(RecentDeletionsPage)), isTrue,
-      reason: '最近刪除頁應已開啟');
+  expect(
+    w.tester.any(find.byType(RecentDeletionsPage)),
+    isTrue,
+    reason: '最近刪除頁應已開啟',
+  );
 }
 
 int _amount(String s) => int.parse(s.trim().replaceAll(',', ''));
@@ -445,13 +495,15 @@ String _keypadLabel(String ch) {
 
 EditableTextState _amountEditableState(_World w) {
   final finder = find.descendant(
-      of: find.byKey(const Key('quick-entry-amount')),
-      matching: find.byType(EditableText));
+    of: find.byKey(const Key('quick-entry-amount')),
+    matching: find.byType(EditableText),
+  );
   return w.tester.state<EditableTextState>(finder);
 }
 
 DateTime _dateTime(String s) {
-  final m = RegExp(r'^(\d{4})/(\d{2})/(\d{2})(?: (\d{1,2}):(\d{2}))?$').firstMatch(s.trim());
+  final m = RegExp(r'^(\d{4})/(\d{2})/(\d{2})(?: (\d{1,2}):(\d{2}))?$')
+      .firstMatch(s.trim());
   if (m == null) throw FormatException('日期時間格式未支援：$s（dsl.md §1-3）');
   return DateTime(
     int.parse(m.group(1)!),

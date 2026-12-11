@@ -190,21 +190,25 @@ void _bind(GherkinRunner runner, _World w) {
     await w.tester.pumpAndSettle();
     await w.tester.tap(find.byKey(Key('review-account-${p['a']!}')));
     await w.tester.pumpAndSettle();
-    // 聚焦滑入制（PM 2026-11-26）：先聚焦金額欄讓計算機滑入，再 tap OK
-    // （key 已更名 quick-entry-save——review-save 不存在，既有錯誤一併修正）。
+    // 聚焦滑入制（PM 2026-11-26）：先聚焦金額欄讓計算機滑入；keypad OK 已改
+    // 「收起」（PM 2026-12-11）——收起後點右下角儲存鈕 review-save-btn。
     await w.tester.tap(find.byKey(const Key('review-total')));
     await w.tester.pumpAndSettle();
-    await w.tester.tap(find.byKey(const Key('quick-entry-save')));
+    await w.tester.tap(find.byKey(const Key('keypad-collapse')));
+    await w.tester.pumpAndSettle();
+    await w.tester.tap(find.byKey(const Key('review-save-btn')));
     await w.tester.pumpAndSettle();
   });
 
   runner.on(r'按下「{label}」而未處理$', (p) async {
     // 直接按儲存（跳過高亮欄位之「已確認」）——FR-S5 擋下路徑。
-    // 聚焦滑入制（PM 2026-11-26）：先聚焦金額欄讓計算機滑入，再 tap OK
-    // （key 已更名 quick-entry-save——review-save 不存在，既有錯誤一併修正）。
+    // 聚焦滑入制（PM 2026-11-26）：先聚焦金額欄讓計算機滑入；keypad OK 已改
+    // 「收起」（PM 2026-12-11）——收起後點右下角儲存鈕 review-save-btn。
     await w.tester.tap(find.byKey(const Key('review-total')));
     await w.tester.pumpAndSettle();
-    await w.tester.tap(find.byKey(const Key('quick-entry-save')));
+    await w.tester.tap(find.byKey(const Key('keypad-collapse')));
+    await w.tester.pumpAndSettle();
+    await w.tester.tap(find.byKey(const Key('review-save-btn')));
     await w.tester.pumpAndSettle();
   });
 

@@ -20,10 +20,12 @@ import '../../test/helpers/gherkin/gherkin.dart';
 Future<void> main() async {
   IntegrationTestWidgetsFlutterBinding.ensureInitialized();
   final doc = GherkinParser.parse(
-      await rootBundle.loadString('integration_test/features/F05_budget-income-goal.feature'));
+    await rootBundle.loadString(
+      'integration_test/features/F05_budget-income-goal.feature',
+    ),
+  );
 
-  testWidgets('F05-FE：預算與收入目標 UI（5 情境：警示色／超支／預扣／達成／通知開關）',
-      (tester) async {
+  testWidgets('F05-FE：預算與收入目標 UI（5 情境：警示色／超支／預扣／達成／通知開關）', (tester) async {
     final w = _World(tester);
     final runner = GherkinRunner();
     _bind(runner, w);
@@ -75,8 +77,10 @@ void _bind(GherkinRunner runner, _World w) {
   });
 
   runner.on(r'已建立分類{names}$', (p) async {
-    final names =
-        RegExp('「([^」]+)」').allMatches(p['names']!).map((m) => m.group(1)!).toList();
+    final names = RegExp('「([^」]+)」')
+        .allMatches(p['names']!)
+        .map((m) => m.group(1)!)
+        .toList();
     for (var i = 0; i < names.length; i++) {
       final id = 'c-${w.categories.length}';
       await DbFixture.seedCategory(
@@ -138,7 +142,11 @@ void _bind(GherkinRunner runner, _World w) {
   });
 
   runner.on(r'收入目標 {goal} 且本月已入帳 {achieved}$', (p) async {
-    await DbFixture.seedIncomeGoal(w.db!, id: 'g-0', amountMinor: _amount(p['goal']!));
+    await DbFixture.seedIncomeGoal(
+      w.db!,
+      id: 'g-0',
+      amountMinor: _amount(p['goal']!),
+    );
     await DbFixture.seedTx(
       w.db!,
       id: 'tx-inc-${w.db!.allTransactions().length}',
@@ -151,7 +159,11 @@ void _bind(GherkinRunner runner, _World w) {
   });
 
   runner.on(r'設定→通知→「預算警示」= {state}$', (p) async {
-    await DbFixture.setSetting(w.db!, key: 'budget.notify_enabled', value: p['state']!);
+    await DbFixture.setSetting(
+      w.db!,
+      key: 'budget.notify_enabled',
+      value: p['state']!,
+    );
   });
 
   // ── When：導航（M2 主殼第三分頁）──────────────────────────
@@ -174,34 +186,49 @@ void _bind(GherkinRunner runner, _World w) {
   });
 
   runner.on(r'輸入金額 {amount}$', (p) async {
-    await w.tester.enterText(find.byKey(const Key('quick-entry-amount')), p['amount']!);
+    await w.tester.enterText(
+      find.byKey(const Key('quick-entry-amount')),
+      p['amount']!,
+    );
     await w.tester.pump();
   });
 
   // ── Then ─────────────────────────────────────────────────
   runner.on(r'顯示「{text}」$', (p) async {
-    expect(w.tester.any(find.text(p['text']!, skipOffstage: false)), isTrue,
-        reason: '應顯示「${p['text']}」');
+    expect(
+      w.tester.any(find.text(p['text']!, skipOffstage: false)),
+      isTrue,
+      reason: '應顯示「${p['text']}」',
+    );
   });
 
   runner.on(r'顯示「{text}」標籤$', (p) async {
-    expect(w.tester.any(find.text(p['text']!, skipOffstage: false)), isTrue,
-        reason: '應顯示「${p['text']}」標籤（FR-B5 預扣分量）');
+    expect(
+      w.tester.any(find.text(p['text']!, skipOffstage: false)),
+      isTrue,
+      reason: '應顯示「${p['text']}」標籤（FR-B5 預扣分量）',
+    );
   });
 
   runner.on(r'顯示「{text}」且為可點擊$', (p) async {
-    // UI-P4：儲存鈕文案＝`OK 儲存`（PM 2026-10-23）——以包含比對。
-    expect(find.textContaining(p['text']!), findsWidgets,
-        reason: '應顯示含「${p['text']}」之鈕');
-    final btn =
-        w.tester.widget<FilledButton>(find.byKey(const Key('quick-entry-save')));
+    // 儲存鈕（quick-entry-save-btn）文案＝「儲存」；keypad OK 已改收起
+    // （PM 2026-12-11）——以包含比對＋key 鎖定。
+    expect(
+      find.textContaining(p['text']!),
+      findsWidgets,
+      reason: '應顯示含「${p['text']}」之鈕',
+    );
+    final btn = w.tester.widget<FilledButton>(
+      find.byKey(const Key('quick-entry-save-btn')),
+    );
     expect(btn.onPressed, isNotNull, reason: '「${p['text']}」應為可點擊（超支不封鎖記帳）');
   });
 
   runner.on(r'進度條為警示色（{color}）$', (p) async {
     // 總覽橫幅與預算頁皆有同名進度條（同資料同色）——取第一個。
     final bar = w.tester.widget<LinearProgressIndicator>(
-        find.byKey(const Key('budget-progress-餐飲食品'), skipOffstage: false).first);
+      find.byKey(const Key('budget-progress-餐飲食品'), skipOffstage: false).first,
+    );
     final expected = switch (p['color']) {
       'orange' => Colors.orange,
       'red' => Colors.red,
@@ -213,15 +240,18 @@ void _bind(GherkinRunner runner, _World w) {
 
 Future<void> _ensureApp(_World w) async {
   if (w.pumped) return;
-  final container = ProviderContainer(overrides: [
-    dbProvider.overrideWithValue(w.db!),
-  ]);
+  final container = ProviderContainer(
+    overrides: [dbProvider.overrideWithValue(w.db!)],
+  );
   w.containers.add(container);
   w.container = container;
   await w.tester.pumpWidget(
     KeyedSubtree(
       key: ValueKey('app-shell-${w.dbs.length}'),
-      child: UncontrolledProviderScope(container: container, child: const AppShell()),
+      child: UncontrolledProviderScope(
+        container: container,
+        child: const AppShell(),
+      ),
     ),
   );
   await w.tester.pumpAndSettle();

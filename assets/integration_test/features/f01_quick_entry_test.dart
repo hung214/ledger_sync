@@ -27,21 +27,30 @@ import '../../test/helpers/gherkin/gherkin.dart';
 /// integration_test；背景每情境重建 App（in-memory DB 直寫）。
 Future<void> main() async {
   IntegrationTestWidgetsFlutterBinding.ensureInitialized();
-  final doc = GherkinParser.parse(await rootBundle
-      .loadString('integration_test/features/F01_quick-entry.feature'));
+  final doc = GherkinParser.parse(
+    await rootBundle.loadString(
+      'integration_test/features/F01_quick-entry.feature',
+    ),
+  );
 
-  testWidgets('F01-FE：快記 UI（6 情境：預填/對話框/Sticky/完成/時間/復原）',
-      (tester) async {
+  testWidgets('F01-FE：快記 UI（6 情境：預填/對話框/Sticky/完成/時間/復原）', (tester) async {
     final w = _World(tester);
     final runner = GherkinRunner();
     _bind(runner, w);
     try {
-      final executed = await runner.run(doc, tagFilter: (tags) {
-        // 檔級標籤含 @P0（預設優先級）——情境級 @P1（S1.11 桌面快捷鍵，M2）
-        // 以明確排除處理。
-        return tags.contains('@FE') && !tags.contains('@P1');
-      });
-      expect(executed, 7, reason: 'F01-FE 應執行 7 個情境（@FE @P0 含 DBG-003 回歸；S1.11 @P1 M2 排除）');
+      final executed = await runner.run(
+        doc,
+        tagFilter: (tags) {
+          // 檔級標籤含 @P0（預設優先級）——情境級 @P1（S1.11 桌面快捷鍵，M2）
+          // 以明確排除處理。
+          return tags.contains('@FE') && !tags.contains('@P1');
+        },
+      );
+      expect(
+        executed,
+        7,
+        reason: 'F01-FE 應執行 7 個情境（@FE @P0 含 DBG-003 回歸；S1.11 @P1 M2 排除）',
+      );
       // ignore: avoid_print
       print(runner.log.join('\n'));
     } finally {
@@ -102,8 +111,10 @@ void _bind(GherkinRunner runner, _World w) {
   });
 
   runner.on(r'已建立分類{names}$', (p) async {
-    final names =
-        RegExp('「([^」]+)」').allMatches(p['names']!).map((m) => m.group(1)!).toList();
+    final names = RegExp('「([^」]+)」')
+        .allMatches(p['names']!)
+        .map((m) => m.group(1)!)
+        .toList();
     for (final name in names) {
       final id = 'c-${w.categories.length}';
       await DbFixture.seedCategory(
@@ -122,16 +133,24 @@ void _bind(GherkinRunner runner, _World w) {
   runner.on(r'歷史交易: {desc}$', (p) async {
     final base = Clock.now(); // feature 背景已先凍結（相對日以凍結時間為基準）
     for (final seg
-        in p['desc']!.split(RegExp(r'[；;]')).map((s) => s.trim()).where((s) => s.isNotEmpty)) {
+        in p['desc']!
+            .split(RegExp(r'[；;]'))
+            .map((s) => s.trim())
+            .where((s) => s.isNotEmpty)) {
       final single = RegExp(
-              r'^(今日|昨日) (\d{1,2}):(\d{2}) ([^/／]+)/([^/／/ ]+)/([^ ]+) (\d[\d,]*) 元$')
-          .firstMatch(seg);
+        r'^(今日|昨日) (\d{1,2}):(\d{2}) ([^/／]+)/([^/／/ ]+)/([^ ]+) (\d[\d,]*) 元$',
+      ).firstMatch(seg);
       if (single != null) {
         final day = single.group(1) == '昨日' ? 1 : 0;
         await _seedHistoryTx(
           w,
-          DateTime(base.year, base.month, base.day - day, int.parse(single.group(2)!),
-              int.parse(single.group(3)!)),
+          DateTime(
+            base.year,
+            base.month,
+            base.day - day,
+            int.parse(single.group(2)!),
+            int.parse(single.group(3)!),
+          ),
           accountName: single.group(4)!,
           categoryName: single.group(5)!,
           amount: _amount(single.group(7)!),
@@ -139,9 +158,15 @@ void _bind(GherkinRunner runner, _World w) {
         );
         continue;
       }
-      final weekly = RegExp(r'^本週(清晨|上午|下午|晚上)([^/／]+)/(\S+) (\d+) 筆$').firstMatch(seg);
+      final weekly = RegExp(r'^本週(清晨|上午|下午|晚上)([^/／]+)/(\S+) (\d+) 筆$')
+          .firstMatch(seg);
       if (weekly != null) {
-        final hour = const {'清晨': 3, '上午': 9, '下午': 15, '晚上': 21}[weekly.group(1)!];
+        final hour = const {
+          '清晨': 3,
+          '上午': 9,
+          '下午': 15,
+          '晚上': 21,
+        }[weekly.group(1)!];
         final n = int.parse(weekly.group(4)!);
         for (var k = 1; k <= n; k++) {
           await _seedHistoryTx(
@@ -187,22 +212,26 @@ void _bind(GherkinRunner runner, _World w) {
     await _ensureQuickEntry(w);
     final ctrl = w.container!.read(quickEntryControllerProvider.notifier);
     await w.tester.enterText(
-        find.byKey(const Key('quick-entry-amount')), p['amount']!);
+      find.byKey(const Key('quick-entry-amount')),
+      p['amount']!,
+    );
     ctrl.selectAccount(p['account']!);
     ctrl.selectCategory(p['category']!);
     await w.tester.pump();
   });
 
-  runner.on(
-      r'已儲存 {n} 筆（{account}/{category}/{merchant}）並於對話框按「繼續」$',
-      (p) async {
+  runner.on(r'已儲存 {n} 筆（{account}/{category}/{merchant}）並於對話框按「繼續」$', (
+    p,
+  ) async {
     await _ensureQuickEntry(w);
     for (var i = 0; i < int.parse(p['n']!); i++) {
-      await _fillAndSave(w,
-          account: p['account']!,
-          category: p['category']!,
-          merchant: p['merchant'],
-          amount: '120');
+      await _fillAndSave(
+        w,
+        account: p['account']!,
+        category: p['category']!,
+        merchant: p['merchant'],
+        amount: '120',
+      );
       await w.tester.tap(find.text('繼續'));
       await w.tester.pumpAndSettle();
     }
@@ -242,12 +271,16 @@ void _bind(GherkinRunner runner, _World w) {
 
   runner.on(r'按下「{label}」$', (p) async {
     final label = p['label']!;
-    // UI-P4：儲存鈕文案＝「OK 儲存」→ 以 key 精準鎖定；其餘（繼續/完成/復原…）
+    // keypad OK 改「收起」（PM 2026-12-11）：存檔路徑＝收起小算盤 →
+    // 點右下角儲存鈕（key quick-entry-save-btn）；其餘（繼續/完成/復原…）
     // 以包含比對（對話框動作鈕）。
-    final target = label.contains('儲存')
-        ? find.byKey(const Key('quick-entry-save'))
-        : find.textContaining(label).first;
-    await w.tester.tap(target);
+    if (label.contains('儲存')) {
+      await w.tester.tap(find.byKey(const Key('keypad-collapse')));
+      await w.tester.pumpAndSettle();
+      await w.tester.tap(find.byKey(const Key('quick-entry-save-btn')));
+    } else {
+      await w.tester.tap(find.textContaining(label).first);
+    }
     await w.tester.pumpAndSettle();
   });
 
@@ -263,18 +296,20 @@ void _bind(GherkinRunner runner, _World w) {
     if (field == '分類') {
       // v3（PM 2026-10-24）：分類欄（彈窗入口）顯示所選分類（emoji 前綴）。
       expect(
-          find.descendant(
-              of: find.byKey(const Key('quick-entry-category')),
-              matching: find.textContaining(value)),
-          findsOneWidget,
-          reason: '分類欄應顯示「$value」（FR-Q4 預填）');
+        find.descendant(
+          of: find.byKey(const Key('quick-entry-category')),
+          matching: find.textContaining(value),
+        ),
+        findsOneWidget,
+        reason: '分類欄應顯示「$value」（FR-Q4 預填）',
+      );
       return;
     }
     final finder = find.descendant(
-        of: find.byType(QuickEntryPage),
-        matching: _presetFinder(field, value));
-    expect(w.tester.any(finder), isTrue,
-        reason: '$field 應預填為「$value」（FR-Q4）');
+      of: find.byType(QuickEntryPage),
+      matching: _presetFinder(field, value),
+    );
+    expect(w.tester.any(finder), isTrue, reason: '$field 應預填為「$value」（FR-Q4）');
   });
 
   runner.on(r'金額欄為空且鍵盤已聚焦$', (p) async {
@@ -283,17 +318,26 @@ void _bind(GherkinRunner runner, _World w) {
     // FR-Q1：金額欄標記 autofocus（契約）。真值 `focusNode.hasFocus` 於
     // macOS 整合測試會因**視窗未取得焦點**而不穩定（既有 flaky，非產品缺陷）
     // ——決定性焦點驗證改由 widget test 承擔（PM 2026-10-22 分流原則）。
-    expect(amountState.widget.autofocus, isTrue,
-        reason: '金額欄應標記 autofocus（FR-Q1）');
+    expect(
+      amountState.widget.autofocus,
+      isTrue,
+      reason: '金額欄應標記 autofocus（FR-Q1）',
+    );
   });
 
   runner.on(r'金額欄為空$', (p) async {
-    expect(_amountEditableState(w).widget.controller.text, isEmpty, reason: '金額欄應為空');
+    expect(
+      _amountEditableState(w).widget.controller.text,
+      isEmpty,
+      reason: '金額欄應為空',
+    );
   });
 
   runner.on(r'儲存按鈕為禁用狀態$', (p) async {
-    final btn =
-        w.tester.widget<FilledButton>(find.byKey(const Key('quick-entry-save')));
+    // keypad OK 已改收起（PM 2026-12-11）——禁用態斷言移至右下角儲存鈕。
+    final btn = w.tester.widget<FilledButton>(
+      find.byKey(const Key('quick-entry-save-btn')),
+    );
     expect(btn.onPressed, isNull, reason: '儲存應為禁用（DSL §3.3：enabled=false）');
   });
 
@@ -314,8 +358,11 @@ void _bind(GherkinRunner runner, _World w) {
   runner.on(r'^顯示「{text}」$', (p) async {
     final text = p['text']!;
     if (text == '日期時間選擇器') {
-      expect(find.byType(QuickDateTimePicker), findsOneWidget,
-          reason: '時間選擇器應開於原頁（FR-Q8）');
+      expect(
+        find.byType(QuickDateTimePicker),
+        findsOneWidget,
+        reason: '時間選擇器應開於原頁（FR-Q8）',
+      );
     } else {
       expect(w.tester.any(find.text(text)), isTrue, reason: '應顯示「$text」');
     }
@@ -342,12 +389,15 @@ void _bind(GherkinRunner runner, _World w) {
 
 Future<void> _ensureApp(_World w) async {
   if (w.pumped) return;
-  final container = ProviderContainer(overrides: [
-    dbProvider.overrideWithValue(w.db!),
-    // 啟動同步鉤子（FR-Y11 afterSave——F07-BE 接線）防 UnimplementedError。
-    syncCoordinatorProvider.overrideWithValue(
-        SyncCoordinator(w.db!, InMemoryCloudAdapter(), deviceId: 'd-A')),
-  ]);
+  final container = ProviderContainer(
+    overrides: [
+      dbProvider.overrideWithValue(w.db!),
+      // 啟動同步鉤子（FR-Y11 afterSave——F07-BE 接線）防 UnimplementedError。
+      syncCoordinatorProvider.overrideWithValue(
+        SyncCoordinator(w.db!, InMemoryCloudAdapter(), deviceId: 'd-A'),
+      ),
+    ],
+  );
   w.containers.add(container);
   w.container = container;
   // 每情境以唯一 Key 強制重建整棵樹——否則 const AppShell 會複用 element，
@@ -355,7 +405,10 @@ Future<void> _ensureApp(_World w) async {
   await w.tester.pumpWidget(
     KeyedSubtree(
       key: ValueKey('app-shell-${w.dbs.length}'),
-      child: UncontrolledProviderScope(container: container, child: const AppShell()),
+      child: UncontrolledProviderScope(
+        container: container,
+        child: const AppShell(),
+      ),
     ),
   );
   await w.tester.pumpAndSettle();
@@ -381,7 +434,10 @@ Future<void> _fillAndSave(
   final ctrl = w.container!.read(quickEntryControllerProvider.notifier);
   await w.tester.enterText(find.byKey(const Key('quick-entry-amount')), amount);
   if (merchant != null) {
-    await w.tester.enterText(find.byKey(const Key('quick-entry-merchant')), merchant);
+    await w.tester.enterText(
+      find.byKey(const Key('quick-entry-merchant')),
+      merchant,
+    );
   }
   if (account != null) ctrl.selectAccount(account);
   if (category != null) ctrl.selectCategory(category);
@@ -413,8 +469,9 @@ Future<void> _seedHistoryTx(
 
 EditableTextState _amountEditableState(_World w) {
   final finder = find.descendant(
-      of: find.byKey(const Key('quick-entry-amount')),
-      matching: find.byType(EditableText));
+    of: find.byKey(const Key('quick-entry-amount')),
+    matching: find.byType(EditableText),
+  );
   return w.tester.state<EditableTextState>(finder);
 }
 
@@ -426,10 +483,12 @@ Finder _presetFinder(String field, String value) {
       // ——以「同時含日期與時分」的述詞比對（非連續子字串）。
       final date = DateFormat('yyyy/MM/dd').format(dt);
       final hm = DateFormat('HH:mm').format(dt);
-      return find.byWidgetPredicate((widget) =>
-          widget is Text &&
-          (widget.data ?? '').contains(date) &&
-          (widget.data ?? '').contains(hm));
+      return find.byWidgetPredicate(
+        (widget) =>
+            widget is Text &&
+            (widget.data ?? '').contains(date) &&
+            (widget.data ?? '').contains(hm),
+      );
     default: // 帳戶／分類／商家
       return find.text(value);
   }
@@ -448,7 +507,8 @@ Type _pageWidget(String page) {
 int _amount(String s) => int.parse(s.trim().replaceAll(',', ''));
 
 DateTime _dateTime(String s) {
-  final m = RegExp(r'^(\d{4})/(\d{2})/(\d{2})(?: (\d{1,2}):(\d{2}))?$').firstMatch(s.trim());
+  final m = RegExp(r'^(\d{4})/(\d{2})/(\d{2})(?: (\d{1,2}):(\d{2}))?$')
+      .firstMatch(s.trim());
   if (m == null) throw FormatException('日期時間格式未支援：$s（dsl.md §1-3）');
   return DateTime(
     int.parse(m.group(1)!),
