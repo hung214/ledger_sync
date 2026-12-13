@@ -35253,7 +35253,7 @@ a5=$.bgJ()
 a6=A.vf(new A.bft(),a5.$ti.c)
 a7=$.bmG()
 A.bwi(new A.NP(new A.IQ(o,null),A.b([new A.mj(i,h),new A.mj(g,f),new A.mj(e,d),new A.mj(c,b),new A.mj(a,a0),new A.mj(a1,a2),new A.mj(a3,a4),new A.mj(a5,a6),new A.mj(a7,A.vf(B.Ny,a7.$ti.c))],t.AT),null))
-A.Xq("web:app-started v=0.7.13")
+A.Xq("web:app-started v=0.7.14")
 q=1
 s=5
 break
@@ -129799,31 +129799,32 @@ A.anN.prototype={
 $2(a,b){return a+b.c},
 $S:69}
 A.asg.prototype={
-JM(a,a0,a1){var s,r,q,p,o,n,m,l,k,j,i,h,g,f,e,d=a.c7(0,"SELECT * FROM statements WHERE account_id = ? AND deleted_at IS NULL",[a0]),c=A.Z(d).i("W<1,fV>"),b=A.O(new A.W(d,A.alg(),c),c.i("an.E"))
-d=b.length===0
-s=a.kg(a0)
-for(c=b.length,r=0,q=null,p=0;p<c;++p){o=b[p]
+JM(a0,a1,a2){var s,r,q,p,o,n,m,l,k,j,i,h,g,f,e,d,c=a0.c7(0,"SELECT * FROM statements WHERE account_id = ? AND deleted_at IS NULL",[a1]),b=A.Z(c).i("W<1,fV>"),a=A.O(new A.W(c,A.alg(),b),b.i("an.E"))
+c=a.length===0
+s=a0.kg(a1)
+for(b=a.length,r=0,q=null,p=0;p<b;++p){o=a[p]
 if(o.x!=="paid")r+=o.r-o.w
-if(q==null||o.d>q)q=o.d}if(q==null&&s!=null){c=s.c
+if(q==null||o.d>q)q=o.d}if(s!=null){b=s.c
 n=s.f
-m=A.boA(A.al(a1),A.ai(a1),c)
-if(m.iK(a1)){l=A.aQ(A.al(a1),A.ai(a1)-1,1,0,0,0,0)
-m=A.boA(A.al(l),A.ai(l),c)}k=n==="exclude"?m.hf(-864e8):m
-q=A.aQ(A.al(k),A.ai(k),A.b2(k),0,0,0,0).hf(864e8).a-1}c=a.c7(0,"SELECT * FROM transactions WHERE (account_id = ? OR to_account_id = ?) AND deleted_at IS NULL AND occurred_at <= ?",[a0,a0,a1.a])
-n=A.Z(c).i("W<1,cM>")
-j=A.O(new A.W(c,A.vW(),n),n.i("an.E"))
-for(c=j.length,i=0,h=0,p=0;p<c;++p){g=j[p]
-n=g.b
-if(n==="repayment"){if(d&&g.r===a0)h+=g.c
-continue}if(g.f!==a0)continue
-f=g.as
-if(f==="billed"||f==="settled")continue
-if(q!=null&&g.z>q)continue
-switch(n){case"expense":i+=g.c
+m=A.boA(A.al(a2),A.ai(a2),b)
+if(m.iK(a2)){l=A.aQ(A.al(a2),A.ai(a2)-1,1,0,0,0,0)
+m=A.boA(A.al(l),A.ai(l),b)}k=n==="exclude"?m.hf(-864e8):m
+j=A.aQ(A.al(k),A.ai(k),A.b2(k),0,0,0,0).hf(864e8).a-1
+if(q==null||j>q)q=j}b=a0.c7(0,"SELECT * FROM transactions WHERE (account_id = ? OR to_account_id = ?) AND deleted_at IS NULL AND occurred_at <= ?",[a1,a1,a2.a])
+n=A.Z(b).i("W<1,cM>")
+i=A.O(new A.W(b,A.vW(),n),n.i("an.E"))
+for(b=i.length,h=0,g=0,p=0;p<b;++p){f=i[p]
+n=f.b
+if(n==="repayment"){if(c&&f.r===a1)g+=f.c
+continue}if(f.f!==a1)continue
+e=f.as
+if(e==="billed"||e==="settled")continue
+if(q!=null&&f.z>q)continue
+switch(n){case"expense":h+=f.c
 break
-case"refund":i-=g.c
-break}}e=r+i-h
-return e<0?0:e}}
+case"refund":h-=f.c
+break}}d=r+h-g
+return d<0?0:d}}
 A.Dr.prototype={
 aSk(a0,a1,a2,a3,a4,a5,a6,a7){var s,r,q,p,o,n,m,l,k,j,i,h,g,f,e,d,c,b,a=null
 if(a2<2||a2>24)throw A.c(A.a0("\u5206\u671f\u5931\u6557\uff1a\u671f\u6578\u9808\u70ba 2~24"))
@@ -132359,7 +132360,7 @@ break
 case 1:return A.x(q,r)}})
 return A.y($async$H9,r)},
 F(a){var s=this.gaE().aK($.XX(),t.UT),r=A.bvk(B.aW),q=A.bvk(B.aM),p=this.a.d
-return A.bqi(q,p,this.w,r,s,"LedgerSync V0.7.13")}}
+return A.bqi(q,p,this.w,r,s,"LedgerSync V0.7.14")}}
 A.aQP.prototype={
 $1(a){return this.a.a75()},
 $S:4}
@@ -135455,7 +135456,7 @@ c=g?B.m:B.iI
 g=g?B.J:b
 s.push(A.e1(!1,new A.cZ(k,k,k,k),!0,A.b3(b,A.az(A.b([d,B.cw,A.t(h,b,b,b,b,b,new A.C(!0,c,b,b,b,b,13,g,b,b,b,b,b,b,b,b,b,b,b,b,b,b,b,b,b,b),b,b,b)],r),B.j,b,B.f,B.h,0,b),B.n,b,b,new A.b6(f,b,b,new A.cZ(e,e,e,e),b,b,B.v),b,b,b,B.vE,B.oE,b,b,b),b,!0,b,b,b,b,new A.I("nav-"+h,m),b,b,b,b,b,new A.aXH(l,this),b,b,b,b,b,b,b))}s.push(A.e1(!1,A.bf(10),!0,A.b3(b,B.aex,B.n,b,b,b,b,b,b,b,B.oE,b,b,b),b,!0,b,b,b,b,B.asR,b,b,b,b,b,new A.aXI(a0),b,b,b,b,b,b,b))
 s.push(B.aC)
-s.push(new A.a6(B.bB,A.t("V0.7.13 \xb7 \u672c\u5730\u512a\u5148\n"+(a.length!==0?"\u5df2\u9023\u7d50\uff1aGoogle Drive":"\u96f2\u7aef\u672a\u8a2d\u5b9a"),b,b,b,b,b,B.al2,b,b,b),b))
+s.push(new A.a6(B.bB,A.t("V0.7.14 \xb7 \u672c\u5730\u512a\u5148\n"+(a.length!==0?"\u5df2\u9023\u7d50\uff1aGoogle Drive":"\u96f2\u7aef\u672a\u8a2d\u5b9a"),b,b,b,b,b,B.al2,b,b,b),b))
 return A.b3(b,A.ap(s,B.w,b,B.f,B.h),B.n,B.QQ,b,b,b,b,b,b,B.Tl,b,b,190)}}
 A.aXH.prototype={
 $0(){return this.b.r.$1(this.a.a)},
@@ -136037,7 +136038,7 @@ A.b44.prototype={
 $1(a){return B.RY},
 $S:764}
 A.b4e.prototype={
-$2(a,b){var s,r=this,q=null,p=new A.a6(B.Tc,A.ep(A.t("LedgerSync V0.7.13",q,q,q,q,q,A.n(a).ok.Q,q,q,q),q,q),q)
+$2(a,b){var s,r=this,q=null,p=new A.a6(B.Tc,A.ep(A.t("LedgerSync V0.7.14",q,q,q,q,q,A.n(a).ok.Q,q,q,q),q,q),q)
 if(!(b.b>=700)){s=A.O(r.a,t.l7)
 B.d.P(s,r.b)
 s.push(p)
